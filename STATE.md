@@ -2,8 +2,9 @@
 
 `state.json` on branch `state` is the sole gameplay save. The Git revision
 identifies the published snapshot. The [transaction protocol](./ARCHITECTURE.md#publishing-a-turn)
-defines separate receipts for replay protection. See [GAMEPLAY.md](./GAMEPLAY.md)
-for command effects, all formulas and the roster.
+defines separate Phase 4 receipts for replay protection, which are not part
+of the local offline engine. See [GAMEPLAY.md](./GAMEPLAY.md) for command
+effects, all formulas and the roster.
 
 ## Encoding
 
@@ -92,6 +93,14 @@ Entering a fresh vendor resets stock. Leaving discards the old room object.
 - Count a combat clear at victory and a peaceful clear on departure. Never
   count the lift twice. On ascent reset the trail to one current and four
   unseen nodes. Carry the cumulative clear count forward.
+- Past floor clears (`rooms_cleared` minus current floor cleared nodes) must
+  stay within `2 × (floor − 1)` through `5 × (floor − 1)`.
+- `encounter_id` feasibility requires a base of
+  `1 + 6 × (floor − 1) + room_index + (1 if lift else 0)`, plus 1 to the
+  minimum on a live mimic, capped by `turn + 1` and possible mimic ambushes
+  (`2 × max(0, floor − 2)` on prior floors plus eligible rooms 2–3 on the
+  current floor). Non-boss kills must fit cleared combat slots, accounting
+  for forced room 2–3 mimic kills implied by excess `encounter_id`.
 
 ### Example room objects
 
@@ -121,13 +130,24 @@ are alternatives for room 5, never simultaneous.
   `turn`, `at`, `actor_id`, `login`, `command`, `summary` and `rolls`.
   Keep exactly `min(turn, 12)` consecutive entries through the current turn,
   with nondecreasing times and the newest time equal to `updated_at` when
-  the log is nonempty. Use a canonical
-  command and engine-generated plain text of 1–160 printable characters.
+  the log is nonempty. Use a canonical in-run command (`new_run` is excluded)
+  and engine-generated plain text of 1–160 printable characters.
   `rolls` holds up to four ordered integer draws in 0–99. Never store raw input.
+  Every log `actor_id` must exist in `heroes` with its log count at most
+  `heroes[id].actions`. Each actor's latest log `login` must match
+  `heroes[id].login`, and while `updated_at − latest.at < 600` the actor's
+  `cooldowns[id]` must equal `latest.at`.
 - `hall_of_fame` holds the newest 25 completed runs, newest first, unique by
-  `run_id`. Each summary has `run_id`, `floor`, `rooms_cleared`, `turn`,
+  `run_id`. Require exact length `min(25, run_id − 1 + (1 if gameover else 0))`,
+  sequential descending `run_id`, nonincreasing `ended_at` capped at
+  `updated_at`, `bosses_slain == floor − 1`,
+  `2 × (floor − 1) ≤ rooms_cleared ≤ 5 × (floor − 1) + 4` and bounded
+  non-boss kills. Each summary has `run_id`, `floor`, `rooms_cleared`, `turn`,
   `kills`, `bosses_slain`, `ended_at` and `leaders`. Snapshot at most three
-  ranked hero records with their `actor_id`. No nested logs or cooldown maps.
+  ranked hero records with their `actor_id`. Include at least one leader.
+  Leader totals cannot exceed `turn` or `kills`. With fewer than three
+  leaders the totals match exactly. Otherwise each unlisted kill requires
+  at least one unlisted action. No nested logs or cooldown maps.
 
 **Wipe.** Record the fatal action and final statistics first. In the same
 transition set party HP to zero, set `status` to `gameover` and prepend exactly

@@ -4,9 +4,10 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from collections.abc import Callable
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import changelog
 import check
@@ -15,6 +16,20 @@ import install_hooks
 HEADER = "# Changelog\n\n## Unreleased\n\n"
 FIRST = "- **Added** Explained the cooldown.\n"
 SECOND = "- **Fixed** Corrected a move example.\n"
+
+
+def _case(
+    module: str,
+    body: Callable[[unittest.TestCase], None],
+    *,
+    cls_name: str = "Synthetic",
+    method: str = "test_case",
+) -> unittest.TestCase:
+    def run_body(self: unittest.TestCase) -> None:
+        body(self)
+
+    synthetic = type(cls_name, (unittest.TestCase,), {method: run_body, "__module__": module})
+    return synthetic(method)
 
 
 class ChangelogTests(unittest.TestCase):
@@ -172,3 +187,101 @@ class ToolTests(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 check.run_tests("dummy")
+
+    def test_required_game_modules_guard(self) -> None:
+        def ok(case: unittest.TestCase) -> None:
+            case.assertTrue(True)
+
+        def skip(case: unittest.TestCase) -> None:
+            case.skipTest("skipped")
+
+        def sub_ok(case: unittest.TestCase) -> None:
+            for idx in (0, 1):
+                with case.subTest(idx=idx):
+                    case.assertEqual(idx, idx)
+
+        def sub_fail(case: unittest.TestCase) -> None:
+            with case.subTest(part="fail"):
+                case.assertEqual(1, 2)
+
+        required = check.REQUIRED_GAME_MODULES
+        full = unittest.TestSuite([_case(m, sub_ok if i == 0 else ok) for i, m in enumerate(required)])
+        with (
+            patch.object(unittest.TestLoader, "discover", return_value=full) as disc,
+            redirect_stderr(io.StringIO()),
+        ):
+            check.run_tests("tests", required)
+        disc.assert_called_once_with("tests", top_level_dir=".")
+        head = [_case(m, ok) for m in required[:-1]]
+        cases: tuple[tuple[str, list[unittest.TestCase], tuple[str, ...]], ...] = (
+            ("missing", [*head, _case("tests.other", ok)], (required[-1],)),
+            ("skipped", [*head, _case(required[-1], skip), _case("tests.other", ok)], (required[-1],)),
+            ("unrelated", [_case("tests.other", ok)], required),
+            ("empty", [], required),
+            ("sub_fail", [*head, _case(required[-1], sub_fail)], (required[-1], "failures or errors")),
+        )
+        for label, tests, expected in cases:
+            suite = unittest.TestSuite(tests)
+            with (
+                self.subTest(case=label),
+                patch.object(unittest.TestLoader, "discover", return_value=suite) as disc,
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(ValueError) as ctx,
+            ):
+                check.run_tests("tests", required)
+            disc.assert_called_once_with("tests", top_level_dir=".")
+            for token in expected:
+                self.assertIn(token, str(ctx.exception))
+            if label in {"missing", "skipped"}:
+                for present in required[:-1]:
+                    self.assertNotIn(present, str(ctx.exception))
+
+    def test_required_game_test_id_guard(self) -> None:
+        def ok(case: unittest.TestCase) -> None:
+            case.assertTrue(True)
+
+        def skip(case: unittest.TestCase) -> None:
+            case.skipTest("skipped")
+
+        required = check.REQUIRED_GAME_MODULES
+        req_id = check.REQUIRED_GAME_TESTS[0]
+        parts = req_id.rsplit(".", 2)
+        mod, cls_name, method = parts[0], parts[1], parts[2]
+        head = [_case(m, ok) for m in required if m != mod]
+
+        passing = unittest.TestSuite([*head, _case(mod, ok, cls_name=cls_name, method=method)])
+        with (
+            patch.object(unittest.TestLoader, "discover", return_value=passing) as disc,
+            redirect_stderr(io.StringIO()),
+        ):
+            check.run_tests("tests", required, check.REQUIRED_GAME_TESTS)
+        disc.assert_called_once_with("tests", top_level_dir=".")
+
+        for label, extra in (
+            ("missing_id", [_case(mod, ok)]),
+            ("skipped_id", [_case(mod, ok), _case(mod, skip, cls_name=cls_name, method=method)]),
+        ):
+            suite = unittest.TestSuite([*head, *extra])
+            with (
+                self.subTest(case=label),
+                patch.object(unittest.TestLoader, "discover", return_value=suite),
+                redirect_stderr(io.StringIO()),
+                self.assertRaisesRegex(ValueError, req_id),
+            ):
+                check.run_tests("tests", required, check.REQUIRED_GAME_TESTS)
+
+    def test_main_enforces_game_tests_without_game_files(self) -> None:
+        with (
+            patch.object(check, "files", return_value=["tools/check.py"]),
+            patch.object(check, "source_checks"),
+            patch.object(check, "command"),
+            patch.object(check, "run_tests") as mock_run,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(check.main(), 1)
+        self.assertIn(call("tools"), mock_run.call_args_list)
+        self.assertIn(
+            call("tests", check.REQUIRED_GAME_MODULES, check.REQUIRED_GAME_TESTS),
+            mock_run.call_args_list,
+        )

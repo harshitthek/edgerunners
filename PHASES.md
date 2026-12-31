@@ -1,8 +1,8 @@
 # Development phases
 
-**Phase 0 is current.** Check an item only when its evidence exists. A plan,
-example or estimate does not count as a measurement. Record the revision,
-environment, command and outcome at each gate.
+**Phase 1 passed the offline checks.** Phase 2 has not started. Hosted
+gameplay remains disabled. Record the revision, environment, command and
+outcome at each gate. Check an item only when its evidence exists.
 
 ## Phase 0. Design
 
@@ -15,43 +15,49 @@ environment, command and outcome at each gate.
   [changelog](./CHANGELOG.md), Issue forms, PR template and read-only CI definition.
 - [x] Run the local developer tests and exercise the installed changelog hook
   with missing and present staged notes.
-- [ ] After publication, verify both CI jobs on GitHub and request approval
-  for required checks on `main`. This is independent of local engine work.
-- [ ] Owner approves the revised design and authorizes Phase 1.
+- [x] After publication, verify both CI jobs on GitHub and request approval
+  for required checks on `main`. Evidence includes the passing
+  [Source CI push at `fb761c0`](https://github.com/harshitthek/edgerunners/actions/runs/52997030693)
+  and the approved [`main` ruleset](https://github.com/harshitthek/edgerunners/rules/30984928).
+  This is independent of local engine work.
+- [x] Owner approves the revised design and authorizes Phase 1.
 
 **Exit gate.** Local engine work may start after design approval. Hosted
 gameplay has a separate [eligibility check](./SETUP.md#before-live-play).
 
 ## Phase 1. Engine and balance
 
-- [ ] Add `engine/__init__.py`, `engine/data.py`, `engine/game.py` and
-  `tests/__init__.py`. Keep the engine independent of GitHub and Discord.
-- [ ] Add discoverable unit tests alongside each command, save validator,
+- [x] Add `engine/__init__.py`, `engine/data.py`, `engine/validation.py`,
+  `engine/actions.py`, `engine/persistence.py`, `engine/game.py` and
+  `tests/__init__.py`. Keep the engine independent of
+  GitHub and Discord.
+- [x] Add discoverable unit tests alongside each command, save validator,
   cooldown, random outcome and transition. Exercise every reachable phase
   and prove a legal path to progression or restart without buying anything.
-- [ ] Test absent, empty, malformed, zero, negative, oversized and boundary
+- [x] Test absent, empty, malformed, zero, negative, oversized and boundary
   values. Include cooldown ages 299/300 and 599/600, clock rollback, repeat
   IDs, renames, stale versions, two attackers and two buyers competing for
   the last item. Rejections must preserve the complete input and draw stream.
-- [ ] Verify a missed heavy keeps the lock, escape drops it, boss escape
+- [x] Verify a missed heavy keeps the lock, escape drops it, boss escape
   fails, mimic loot is exclusive, and the last hit cannot provoke retaliation.
   Check exact HP boundaries at 0%, 24%, 25% and 26%. Cover forced routes,
   one-use services, all tiers, level overflow, wipe, archive trimming and restart.
-- [ ] Test corrupted and incompatible saves, interrupted file replacement,
+- [x] Test corrupted and incompatible saves, interrupted file replacement,
   read-only rendering inputs, deterministic replay and invariants after each turn.
   Consume [shared replay examples](./tests/fixtures/turns.json) and extend
-  them with the [remaining cases](./docs/testing.md#replay-and-phase-evidence).
+  them with the [engine cases](./docs/testing.md#replay-and-phase-evidence).
   Demonstrate each regression test fails if its guard is removed.
+
+The [review and measurements](./docs/balance.md) cover the local engine.
+Phase 2 tests rendering itself. Phase 4 tests publication and recovery.
 
 ### Balance protocol
 
-The following are proposed acceptance targets. Phase 1 must measure them.
-
-- [ ] Use 500 independent runs per policy, seeds 0–499. Fix the Python minor
+- [x] Use 500 independent runs per policy, seeds 0–499. Fix the Python minor
   version and catalog order. Use one `random.Random(seed)` per run with
   `int(random() * 100)` per draw. Supply simulated UTC seconds. Never wait
   five real minutes in a test or call an external service.
-- [ ] Run three policies. All take forced routes, ascend immediately, skip
+- [x] Run three policies. All take forced routes, ascend immediately, skip
   unavailable choices and stop on a wipe. The baseline uses `attack`, takes
   `breach` into room 2 and `vent` into room 3, heals with a Stim at or below
   35% HP, and uses available services once (loot, sync, patch if hurt,
@@ -62,30 +68,37 @@ The following are proposed acceptance targets. Phase 1 must measure them.
   armor upgrade instead of a weapon. At most one purchase per visit. Resolve
   eligible healing before attacking, scanning, using a service or leaving.
   Ascend immediately on a lift. A lethal fight ends immediately.
-- [ ] Stop a simulation at 1,000 accepted actions. Flag a surviving run as
+- [x] Stop a simulation at 1,000 accepted actions. Flag a surviving run as
   censored, report it separately and investigate before passing the gate.
   A nonterminal state with no legal action is always a failure.
-- [ ] Report mean, median, p10 and p90 wipe floors, floor 1 survival, boss
+- [x] Report mean, median, p10 and p90 wipe floors, floor 1 survival, boss
   attempts and wins, hits per kill, misses, rejected requests and actions
   per floor for each policy. Inspect floor 4+ separately. Require a baseline
   mean and median in floors 3–6, at least 80% surviving floor 1, no censored
   baseline runs and no stuck states across policies. Keep the same seed set
   when comparing tuning changes.
-- [ ] With starting equipment and ordinary attacks target 2–3 hits on the
+- [x] With starting equipment and ordinary attacks target 2–3 hits on the
   first enemy and 4–6 on the first boss. Time a direct floor 1 route with
   two vents, no optional services and ordinary attacks, through ascent.
   Report each policy's clear times separately. Start with one ready player
   at time zero. Each account waits 300 seconds after acting. For four players use
   round-robin actors initially spaced 75 seconds apart. Aim for median
   clear times through ascent of at most 75 and 20 minutes respectively,
-  excluding host latency. Report actions per player and stale-click rates
-  separately under simultaneous submissions.
+  excluding host latency. Those 75- and 20-minute caps apply to the direct
+  floor 1 route only, and each policy's clear times are reported separately.
+  Report actions per player and stale-click rates separately under
+  simultaneous submissions.
 
 **Exit gate.** `python -B -m unittest discover -s tests -t . -v` executes
-every required game suite. Reject missing, empty or entirely skipped suites
-and incomplete or duplicate policy/seed pairs. Require all 1,500 runs.
-Attach measured distributions and timing assumptions.
-Revise tuning or document an approved design change if a target fails.
+every required game suite, and `tools/check.py` enforces at least one passing
+test in each of the six required game modules (`tests.test_combat_slice`,
+`tests.test_phase1_engine`, `tests.test_persistence`, `tests.test_contract`,
+`tests.test_save_integrity`, `tests.test_balance`) plus
+`tests.test_balance.FullBalanceProtocolTests.test_1500_distinct_runs_and_real_outcomes`.
+Reject missing, empty or entirely skipped suites and incomplete or duplicate
+policy/seed pairs. Require all 1,500 runs. Run `python -B -m tests.balance` to
+print the report. Attach measured distributions and timing assumptions. Revise
+tuning or document an approved design change if a target fails.
 
 ## Phase 2. Board and SVG
 

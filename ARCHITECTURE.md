@@ -1,8 +1,11 @@
 # Architecture
 
-Phase 0 specifies the system. The Python engine, play workflow and board have yet
-to be built. GitHub Actions remains the planned host. Check [eligibility](./SETUP.md#before-live-play)
-before running live turns. Local development and simulation require no GitHub access.
+Local Phase 1 implements the offline engine, explicit atomic saves, unit
+and replay tests, and the balance harness. Board rendering, the CLI, the
+Discord sender and the player workflow remain pending. GitHub Actions
+remains the planned host, and hosted gameplay is not enabled. Check
+[eligibility](./SETUP.md#before-live-play) before running live turns. Local
+development and simulation require no GitHub access.
 
 ## Turn flow
 
@@ -32,16 +35,50 @@ the trade-offs. [PHASES.md](./PHASES.md) records what still needs verification.
 | `main` | Static launcher, docs, source, tests, read-only `ci.yml` and the planned gameplay workflow `play.yml` |
 | `tools/` | Development checks, local hooks and isolated Markdown dependencies |
 | Orphan `state` | Exactly `state.json`, `assets/scene.svg`, `BOARD.md` and `HALL_OF_FAME.md` |
-| `engine/data.py`, `engine/game.py` | Catalog, validation and transitions with injected clock and random draws |
-| `engine/render_svg.py`, `engine/render_board.py` | Pure projections of validated state using the trusted catalog |
-| `engine/cli.py`, `engine/discord.py` | Explicit local operations and a separate post-push sender |
-| `tests/` | Importable test package, simulations and SVG gallery generator |
+| `engine/data.py`, `engine/validation.py`, `engine/actions.py`, `engine/game.py` | Catalog, strict validation, action helpers and transitions with injected clock and random draws |
+| `engine/persistence.py` | Explicit read-only loader and atomic save writer with symlink and non-regular file guards |
+| `engine/render_svg.py`, `engine/render_board.py` | Planned pure projections of validated state using the trusted catalog (Phase 2) |
+| `engine/cli.py`, `engine/discord.py` | Planned explicit local operations and separate post-push sender (Phase 3) |
+| `tests/` | [Game suites](./docs/testing.md), shared replays, independent command checks and [balance simulations](./docs/balance.md) |
 | `.edgerunners/` | Ignored local sandbox for explicit test outputs. Use runner temporary storage in CI. |
 
 Use typed Python 3.11+ and the standard library only for gameplay. Run the preinstalled
 `python3` on `ubuntu-latest` after checking its version. Record the image
 and interpreter in test reports. The [runner image](https://github.com/actions/runner-images)
 can change. Do not install packages or use `actions/setup-python` during play.
+
+## Local engine API
+
+The host supplies UTC seconds and the expected repository identity for each turn.
+
+```python
+from engine import TurnEvent, apply_turn, initial_state
+
+state = initial_state("example/edgerunners", "400", 1800000000)
+event = TurnEvent("100", "runner1", "[run] attack r1-e1-t0", 1800000001)
+result = apply_turn(
+    state,
+    event,
+    expected_repo="example/edgerunners",
+    expected_repo_id="400",
+)
+assert result.status == "accepted" and result.state is not None
+```
+
+`apply_turn` returns a `TurnResult` with a detached save on acceptance.
+Only publish when `changed` is true. `legal_commands` lists the available
+moves. `parse_title` requires a board version except for `attack` and `heavy`.
+
+`validate_state` raises `ValidationError` on malformed data.
+`loads_state` and `dumps_state` handle JSON in memory. Use `load_state_file`
+to read a save and `save_state_atomic` to replace it explicitly. Both
+reject symlinks and non-regular files at the target path.
+
+Pass integer draws (`0`–`99`) in `TurnEvent.draws` only when an action needs
+randomness (`heavy`, `breach` into rooms 2–4, `vent`, `ascend`, `jack_in` on
+floor 2+, `scan`, `new_run`) and in `initial_state(..., enemy_draw=...)`.
+Catalog picks use equal intervals (`draw // 20` for enemies, `draw // 25` for
+vent rooms, `draw // 50` for room 4).
 
 ## Source validation
 
@@ -53,6 +90,9 @@ publisher credentials, Issue actions or shared writer queue. Only superseded
 PR checks can be canceled. Keep these dependencies outside the game.
 
 ## Admission
+
+Planned for Phase 4. None of the workflow, admission or receipt logic below
+is implemented locally yet.
 
 Place `play.yml` on the default branch. Use the following event structure
 for Issues. Keep manual dispatch alongside it in the same workflow.
@@ -147,6 +187,9 @@ Disarm bootstrap after the attempt. Normal play never initializes a missing
 branch. Pause on branch loss and follow recovery.
 
 ## Publishing a turn
+
+Planned for Phase 4. Host receipt checks, Git commits and Issue
+reconciliation are not implemented locally yet.
 
 1. Read the remote tip and validate the save and source compatibility. Use
    `repo_id/issue/issue_id` as the durable event key. A root receipt uses

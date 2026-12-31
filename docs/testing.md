@@ -1,7 +1,11 @@
 # Testing edgerunners
 
-Phase 0 checks source files, contributor tools and CI. A green result here
-says nothing about combat balance, GitHub rendering or live turns.
+Offline Phase 1 implements the engine, explicit atomic saves, unit and
+replay tests, and the balance harness locally. Board rendering, the CLI, the
+Discord sender, the player workflow and hosted gameplay remain pending. Run
+the game tests with `python -B -m unittest discover -s tests -t . -v` and
+print the simulation report with `python -B -m tests.balance`. A green local
+result says nothing about human playtests, GitHub rendering or live turns.
 
 ## Developer setup
 
@@ -41,6 +45,7 @@ formatting fixes. Review any proposed reformat before applying it yourself.
 | Documentation | Every Markdown path in the inventory, including the hidden PR template. Relative inline links must match exact paths and simple unique headings. Review external links and the future board manually. |
 | Spelling | Typos checks source text. Generated dependency lockfiles are excluded from spelling. |
 | Developer Python | Ruff lint and format check, mypy, then the tests under `tools/`. Empty and all-skipped suites fail. |
+| Game tests | Require a passing test in each of the six game modules and a passing 1,500-run test. See [replay and phase evidence](#replay-and-phase-evidence). |
 | Workflows | Run actionlint on every workflow. Review event inputs, permissions, SHA pins and script boundaries separately. |
 | Changelog | Check syntax locally. Check the staged change before committing and the range before submitting a PR. |
 
@@ -87,11 +92,14 @@ meet that requirement.
 
 ## Replay and phase evidence
 
-[The first replay](../tests/fixtures/turns.json) starts at turn zero. It is
-design data. Phase 1 will consume it with a validated save, synthetic actors,
-explicit UTC seconds and recorded draws. Keep the input event separate from
-the expected result. Compare actual state, credits and allowed controls
-against the fixture, even when engine and board agree with each other.
+[The shared replay fixture](../tests/fixtures/turns.json) contains five
+scenarios. `tests/test_combat_slice.py` replays `first_drone` from turn zero.
+`tests/test_phase1_engine.py` replays `two_buyers`, `locked_heavy_miss`,
+`cooldown_boundaries` and `wipe_and_duplicate_reset` using validated saves,
+synthetic actors, explicit UTC seconds and recorded draws. Keep the input
+event separate from the expected result. Compare actual state, credits and
+allowed controls against the fixture, even when engine and board agree with
+each other.
 
 | Scenario | Required observation |
 | --- | --- |
@@ -104,17 +112,27 @@ against the fixture, even when engine and board agree with each other.
 | Valid save with outdated board | Reject publication. Require exactly four regular paths and reproduce all three projections byte for byte. |
 
 Starting with Phase 1, require the game suite independently of the tooling
-tests. Run `python -B -m unittest discover -s tests -t . -v` and verify
-every required suite executed. Check seeds 0–499 once for each of three
-policies, 1,500 runs total, before computing [balance statistics](../PHASES.md#balance-protocol).
-Report incomplete or censored runs and retain the failing seed and turn.
+tests. Run `python -B -m unittest discover -s tests -t . -v` and run
+`tools/check.py` to confirm at least one passing test in each of the six
+required game modules and that
+`tests.test_balance.FullBalanceProtocolTests.test_1500_distinct_runs_and_real_outcomes`
+passes. Run `python -B -m tests.balance` to print the offline balance report.
+Check seeds 0–499 once for each of three policies, 1,500 runs total, before
+computing [balance statistics](../PHASES.md#balance-protocol). Report incomplete
+or censored runs and retain the failing seed and turn. Compare the
+[recorded measurements](./balance.md) with the new output.
+
+`tests/test_contract.py` checks the public turn API without using the
+simulation policies or replay fixtures. It covers the full draw range,
+queued moves, restart boundaries, numeric overflow and malformed saves.
 
 In Phase 2, compare the replay's buttons with the board and inspect the
 gallery at 320, 768 and 860 pixels with static images, reduced motion,
 both themes and unavailable badges. In Phase 3, reuse the same inputs
-for the CLI and mocked Discord assertions. Phase 4 adds disposable Git
-repositories for push races, stale projections and feedback recovery.
-Verify the chosen actionlint version understands `queue: max` then.
+for the CLI and mocked Discord assertions. Phase 4 scopes host admission
+checks, durable Git receipts, disposable repositories for push races, stale
+projections and feedback recovery. Verify the chosen actionlint version
+understands `queue: max` then.
 
 Keep simulation time separate from hosted queue, execution and end-to-end
 time. Record the revision, commands, OS, tools and remaining uncertainties.

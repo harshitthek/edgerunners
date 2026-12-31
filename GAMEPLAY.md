@@ -1,9 +1,9 @@
 # How a turn works
 
 This is the v1 design for one shared party. Nobody owns a private inventory or
-a separate fight. Stats, costs and probabilities below are starting values for
-[Phase 1 balance tests](./PHASES.md#phase-1-engine-and-balance). No playtest
-results exist yet. [STATE.md](./STATE.md) defines the save format.
+a separate fight. Local offline replay metrics for these starting values are
+summarized in the [balance report](./docs/balance.md). No human playtest or
+hosted results exist yet. [STATE.md](./STATE.md) defines the save format.
 
 ## Commands and stale clicks
 
@@ -151,3 +151,5 @@ Pick normal enemies uniformly. Their base stats share the floor formula in v1.
 | Bosses | Ward-01 Enforcer (1), Proxy Sovereign (2), Overclocked Valkyrie (3), Apex Core AI (4+, display tier `floor - 3`) |
 | Weapons | Taser Baton → Pulse Pistol → Monowire Blade → Rail Carbine → Plasma Katana → Arc Cannon → Ion Lance → Zero-Day Edge |
 | Rigs | Street Jacket → Kevlar Vest → Subdermal Mesh → Riot Exo → Ghost Weave → Chrome Aegis → Titan Shell → Quantum Mantle |
+| Vent rooms (`draw // 25`) | `cache` (0–24), `node` (25–49), `medbay` (50–74), `vendor` (75–99) |
+| Room 4 (`draw // 50`) | `medbay` (0–49), `vendor` (50–99) |

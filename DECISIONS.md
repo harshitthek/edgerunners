@@ -50,9 +50,12 @@ to owner smoke tests in a sandbox.
 ## ADR-007 — Combat and scanning
 
 Aim for 2–3 normal hits and 4–6 boss hits at reference strength. Every
-accepted scan yields a reward or visible risk. [Phase 1](./PHASES.md#phase-1-engine-and-balance)
-defines the simulation gates. The target wipe range of floors 3–6 remains
-untested.
+accepted scan yields a reward or visible risk. [Phase 1](./PHASES.md#phase-1-engine-and-balance) defines the simulation
+gates. Local offline replay over 500 seeds wiped 346 times on floor 3 and
+154 on floor 4 (mean 3.308, median 3) with 100% floor 1 survival, 3 hits on
+the first enemy and 5 on the first boss. See the
+[balance report](./docs/balance.md). No human playtest or hosted evidence
+exists yet.
 
 ## ADR-008 — Discord highlights
 

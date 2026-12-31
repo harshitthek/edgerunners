@@ -3,9 +3,10 @@
 Climb a corporate megatower with one shared party. Each floor has five
 rooms, and the boss guards the lift.
 
-**Phase 0.** The game is still in design. The [play board](https://github.com/harshitthek/edgerunners/blob/state/BOARD.md)
-will be available after deployment and initialization. Opening an Issue today
-will not start a game.
+**Phase 1 is complete offline.** The engine supports all 17 commands.
+See the [balance results](./docs/balance.md) and [local testing guide](./docs/testing.md).
+The play board (`state/BOARD.md`) and gameplay workflow are still pending.
+Opening an Issue today will not start a game.
 
 ## How to play after launch
 
