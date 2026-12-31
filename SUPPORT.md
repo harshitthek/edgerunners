@@ -1,8 +1,11 @@
 # Getting help
 
-Phase 0 has no live turns. For rules, see [gameplay](./GAMEPLAY.md). For a
-documentation mistake, use the bug report form. Use a feature request for
-a proposed rule or improvement. Leave the `[run]` prefix off both.
+Offline Phase 1 implements the engine, explicit atomic saves, tests and
+balance harness locally. Board rendering, the CLI, the Discord sender, the
+player workflow and hosted gameplay remain pending. There are no live turns
+yet. For rules, see [gameplay](./GAMEPLAY.md).
+For a documentation mistake, use the bug report form. Use a feature request
+for a proposed rule or improvement. Leave the `[run]` prefix off both.
 
 ## A move looks wrong after launch
 

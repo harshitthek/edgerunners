@@ -1,8 +1,11 @@
 # Contributing to edgerunners
 
-We're in Phase 0. Help by finding a rule that gives two different answers,
-checking examples against the save format or improving the developer tools.
-The engine and live workflow need separate phase approval.
+Offline Phase 1 implements the engine, explicit atomic saves, tests and
+balance harness locally. Board rendering, the CLI, the Discord sender, the
+player workflow and hosted gameplay remain pending. Help by finding a rule
+that gives two different answers, checking examples against the save format
+or improving the developer tools and tests. Live workflow work needs separate
+phase approval.
 
 Read the [project rules](./AGENTS.md), [architecture](./ARCHITECTURE.md),
 [decisions](./DECISIONS.md) and current [phase](./PHASES.md). Send player

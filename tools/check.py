@@ -8,14 +8,26 @@ import shutil
 import subprocess
 import sys
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
 LOCKS = {"tools/quality/package-lock.json", "uv.lock"}
 MARKDOWN = "tools/quality/node_modules/markdownlint-cli2/markdownlint-cli2-bin.mjs"
 LINK = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
 FORBIDDEN = {"state.json", "BOARD.md", "HALL_OF_FAME.md", "assets/scene.svg", "result.json"}
+REQUIRED_GAME_MODULES = (
+    "tests.test_combat_slice",
+    "tests.test_phase1_engine",
+    "tests.test_persistence",
+    "tests.test_save_integrity",
+    "tests.test_contract",
+    "tests.test_balance",
+)
+REQUIRED_GAME_TESTS = (
+    "tests.test_balance.FullBalanceProtocolTests.test_1500_distinct_runs_and_real_outcomes",
+)
 
 
 def files() -> list[str]:
@@ -77,11 +89,52 @@ def source_checks(names: list[str]) -> None:
     print(f"Checked {len(names)} source files and local links in {len(docs)} Markdown files.", flush=True)
 
 
-def run_tests(directory: str) -> None:
+if TYPE_CHECKING:
+    _ResultBase = unittest.TextTestResult[Any]
+else:
+    _ResultBase = unittest.TextTestResult
+
+
+class _ModuleTrackingResult(_ResultBase):
+    """Record modules and test IDs with fully passing test cases."""
+
+    passed_modules: set[str]
+    passed_tests: set[str]
+
+    def startTestRun(self) -> None:
+        super().startTestRun()
+        self.passed_modules = set()
+        self.passed_tests = set()
+
+    def addSuccess(self, test: unittest.TestCase) -> None:
+        super().addSuccess(test)
+        self.passed_modules.add(test.__class__.__module__)
+        self.passed_tests.add(test.id())
+
+
+def run_tests(
+    directory: str,
+    required_modules: Sequence[str] = (),
+    required_tests: Sequence[str] = (),
+) -> None:
     suite = unittest.TestLoader().discover(directory, top_level_dir="." if directory == "tests" else None)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    if not result.wasSuccessful() or result.testsRun <= len(result.skipped):
-        raise ValueError(f"{directory}: require passing tests and at least one executed test.")
+    runner = unittest.TextTestRunner(verbosity=2, resultclass=_ModuleTrackingResult)
+    result = runner.run(suite)
+    if not isinstance(result, _ModuleTrackingResult):
+        raise ValueError(f"{directory}: unexpected test result type.")
+    errors: list[str] = []
+    if not result.wasSuccessful():
+        errors.append(f"test failures or errors (ran {result.testsRun}, skipped {len(result.skipped)})")
+    if not result.passed_modules:
+        errors.append(f"no executed passing tests (ran {result.testsRun}, skipped {len(result.skipped)})")
+    missing = [module for module in required_modules if module not in result.passed_modules]
+    if missing:
+        errors.append("missing passing test in required module(s): " + ", ".join(missing))
+    missing_tests = [test_id for test_id in required_tests if test_id not in result.passed_tests]
+    if missing_tests:
+        errors.append("missing passing required test(s): " + ", ".join(missing_tests))
+    if errors:
+        raise ValueError(f"{directory}: " + "; ".join(errors) + ".")
 
 
 def command(*args: str) -> None:
@@ -123,8 +176,7 @@ def main() -> int:
     check("Formatting", lambda: command("ruff", "format", "--check", "--", *python))
     check("Types", lambda: command("mypy", "--", *python))
     check("Tool tests", lambda: run_tests("tools"))
-    if any(name.startswith(("engine/", "tests/")) for name in python):
-        check("Game tests", lambda: run_tests("tests"))
+    check("Game tests", lambda: run_tests("tests", REQUIRED_GAME_MODULES, REQUIRED_GAME_TESTS))
     if failed:
         print("Failed: " + ", ".join(failed), file=sys.stderr)
         return 1

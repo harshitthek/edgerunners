@@ -1,7 +1,10 @@
 # Deployment and recovery
 
-This is the runbook for the planned play workflow. Phase 0 contains no executable
-game. Follow the [phase gates](./PHASES.md) before attempting deployment.
+This is the runbook for the planned play workflow. Offline Phase 1
+implements the engine, explicit atomic saves, tests and balance harness
+locally. Board rendering, the CLI, the Discord sender, the player workflow
+and hosted gameplay remain pending. Follow the
+[phase gates](./PHASES.md) before attempting deployment.
 
 ## Before live play
 
