@@ -143,12 +143,16 @@ python -B -m unittest tests.test_snapshot_contract tests.test_board_integration 
 python -B -m tests.preview_svgs
 ```
 
-Open `.edgerunners/phase2/index.html` locally. Toggle the backdrop or compare
-phone sizes. Each of the 28 examples has its own `BOARD.md`,
+Open `.edgerunners/phase2/index.html` locally. Toggle the backdrop or choose
+**Compare light and dark backgrounds** to see the same scene on both at up
+to 320 pixels wide. Resize the browser to check other widths.
+Each of the 28 examples has its own `BOARD.md`,
 `HALL_OF_FAME.md` and `assets/scene.svg`. The samples use synthetic saves
 and a placeholder repository. Inspect the prefilled titles locally without
-submitting Issues. Rebuilding replaces the generated files. Leave this
-directory out of Git.
+submitting Issues. The generator checks every destination before replacing
+files, then replaces each file atomically and writes the index last.
+If interrupted, rerun the command to finish the rebuild. Leave this directory
+out of Git.
 
 Check both themes at 320, 768 and 860 pixels. With reduced motion enabled,
 look for a stationary warning below 25% HP. A wipe takes precedence over

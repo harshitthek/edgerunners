@@ -115,7 +115,7 @@ tuning or document an approved design change if a target fails.
 
 The [gallery instructions](./docs/testing.md#scene-gallery) cover the three
 additional required test modules. To identify the tested Phase 2 snapshot,
-compare `git ls-tree HEAD -- engine tests tools` with these Git tree IDs.
+compare `git ls-tree 60b9890 -- engine tests tools` with these Git tree IDs.
 
 | Directory | Tested tree |
 | --- | --- |

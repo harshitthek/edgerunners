@@ -538,7 +538,7 @@ class ScenarioCoverageTests(unittest.TestCase):
 
     def test_gallery_writes_exact_layout_and_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "gallery"
+            target = Path(tmp).resolve(strict=True) / "gallery"
             index_path = write_gallery(target)
             self.assertEqual(index_path, target / "index.html")
             self.assertTrue(index_path.is_file())
@@ -549,7 +549,8 @@ class ScenarioCoverageTests(unittest.TestCase):
             self.assertNotIn("http://", html_text.lower())
             self.assertNotIn("\u2014", html_text)
             self.assertIn("focus-visible", html_text)
-            self.assertIn("compare-toggle", html_text)
+            self.assertIn('for="compare-toggle">Compare light and dark backgrounds</label>', html_text)
+            self.assertEqual(html_text.count('width="320"'), 2 * len(scenarios()))
             self.assertIn("synthetic fixture histories", html_text)
 
             for slug, state in scenarios().items():
@@ -566,7 +567,7 @@ class ScenarioCoverageTests(unittest.TestCase):
 
     def test_gallery_refuses_hardlink_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
+            tmp_path = Path(tmp).resolve(strict=True)
             sentinel = tmp_path / "unrelated.txt"
             sentinel.write_bytes(b"keep-untouched\n")
             gallery = tmp_path / "gallery"
@@ -574,6 +575,6 @@ class ScenarioCoverageTests(unittest.TestCase):
             linked_dir.mkdir(parents=True)
             linked_target = linked_dir / "BOARD.md"
             os.link(sentinel, linked_target)
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "multi-link"):
                 write_gallery(gallery)
             self.assertEqual(sentinel.read_bytes(), b"keep-untouched\n")
