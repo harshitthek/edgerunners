@@ -1,9 +1,8 @@
 # Architecture
 
-Local Phase 1 implements the offline engine, explicit atomic saves, unit
-and replay tests, and the balance harness. Board rendering, the CLI, the
-Discord sender and the player workflow remain pending. GitHub Actions
-remains the planned host, and hosted gameplay is not enabled. Check
+The engine, atomic saves, balance simulations and board rendering run
+offline. The CLI, Discord sender and gameplay workflow remain pending.
+GitHub Actions remains the planned host. Check
 [eligibility](./SETUP.md#before-live-play) before running live turns. Local
 development and simulation require no GitHub access.
 
@@ -37,7 +36,8 @@ the trade-offs. [PHASES.md](./PHASES.md) records what still needs verification.
 | Orphan `state` | Exactly `state.json`, `assets/scene.svg`, `BOARD.md` and `HALL_OF_FAME.md` |
 | `engine/data.py`, `engine/validation.py`, `engine/actions.py`, `engine/game.py` | Catalog, strict validation, action helpers and transitions with injected clock and random draws |
 | `engine/persistence.py` | Explicit read-only loader and atomic save writer with symlink and non-regular file guards |
-| `engine/render_svg.py`, `engine/render_board.py` | Planned pure projections of validated state using the trusted catalog (Phase 2) |
+| `engine/render_svg.py`, `engine/render_board.py` | Read-only SVG, board and Hall of Fame renderers |
+| `engine/scene_art.py`, `engine/scene_subjects.py` | Shared skyline, runner, opponents and room illustrations |
 | `engine/cli.py`, `engine/discord.py` | Planned explicit local operations and separate post-push sender (Phase 3) |
 | `tests/` | [Game suites](./docs/testing.md), shared replays, independent command checks and [balance simulations](./docs/balance.md) |
 | `.edgerunners/` | Ignored local sandbox for explicit test outputs. Use runner temporary storage in CI. |
@@ -283,6 +283,14 @@ Treat infrastructure failures separately from player mistakes.
 
 ## Board and SVG
 
+`engine.render_board.render_board(state)`, `engine.render_board.render_hall_of_fame(state)`
+and `engine.render_svg.render_svg(state)` each validate the full save. They
+return text with LF endings and a final newline. Encode it once as UTF-8
+for publication. The renderers never write files, read a clock or roll a
+draw. The [offline gallery](./docs/testing.md#scene-gallery) writes samples
+explicitly. For live turns the caller must verify the save against the
+trusted repository name and ID before rendering.
+
 The board is a snapshot. Show the run, encounter, turn, UTC update time, room,
 party and enemy HP, resources, stock and prices, log and leaders in Markdown.
 Link back to the current branch board for refresh. Include the complete legal
@@ -301,7 +309,9 @@ static first frame, stable element IDs and attribute order. Allow the SVG XML
 namespace and local fragment references. Prohibit scripts, event handlers,
 external resource loads and external fonts. Remove XML-invalid characters,
 then apply `html.escape(..., quote=True)` to every dynamic SVG string.
-Escape Markdown separately, including pipes, brackets and control characters.
+Keep log messages outside tables. Use code spans with longer backtick
+delimiters than the enclosed text so Markdown links, pipes and mentions
+stay literal. Validation rejects control characters.
 
 Motion via inline CSS `@keyframes` is optional. Respect reduced motion. Below
 25% HP display a stationary `CRITICAL` badge and border plus a text warning.

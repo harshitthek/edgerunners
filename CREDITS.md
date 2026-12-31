@@ -5,7 +5,8 @@ The [MIT license](./LICENSE) covers the project's original code, documentation a
 
 ## Third-party artwork
 
-No third-party artwork is bundled in Phase 0.
+The [skyline and runner](./engine/scene_art.py) and [enemies and rooms](./engine/scene_subjects.py)
+use original SVG shapes. No third-party artwork is bundled.
 
 If you include someone else's art, credit the original artist here and retain the
 applicable license and notices. Credit alone does not grant permission. Use only

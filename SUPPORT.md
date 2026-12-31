@@ -1,9 +1,8 @@
 # Getting help
 
-Offline Phase 1 implements the engine, explicit atomic saves, tests and
-balance harness locally. Board rendering, the CLI, the Discord sender, the
-player workflow and hosted gameplay remain pending. There are no live turns
-yet. For rules, see [gameplay](./GAMEPLAY.md).
+There are no live turns yet. You can [preview the board](./docs/testing.md#scene-gallery)
+locally. The sample action links use a placeholder repository. For rules,
+see [gameplay](./GAMEPLAY.md).
 For a documentation mistake, use the bug report form. Use a feature request
 for a proposed rule or improvement. Leave the `[run]` prefix off both.
 

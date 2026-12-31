@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Added** Rendered offline boards, Hall of Fame archives and original SVG scenes. Added a 28-scene gallery and required rendering tests in source checks.
 - **Added** Offline Phase 1 engine, explicit atomic saves, validation and replay tests, balance harness and required game-module enforcement in source checks.
 - **Added** Defined the shared tower, turn rules, save format and recovery procedure for the Phase 0 design.
 - **Added** Set up contributor checks for documentation, developer tools and per-commit changelog entries.

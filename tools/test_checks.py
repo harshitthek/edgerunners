@@ -270,6 +270,21 @@ class ToolTests(unittest.TestCase):
             ):
                 check.run_tests("tests", required, check.REQUIRED_GAME_TESTS)
 
+    def test_spelling_skips_binary_assets_but_checks_their_documentation(self) -> None:
+        paths = ["README.md", "docs/scene.png", "docs/mobile.PNG", "docs/text.svg", "uv.lock"]
+        with (
+            patch.object(check, "files", return_value=paths),
+            patch.object(check, "source_checks") as source,
+            patch.object(check, "command") as command,
+            patch.object(check, "run_tests"),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            check.main()
+        source.assert_called_once_with(paths)
+        spelling = [item.args for item in command.call_args_list if item.args[0] == "typos"]
+        self.assertEqual(spelling, [("typos", "--config", "_typos.toml", "--", "README.md", "docs/text.svg")])
+
     def test_main_enforces_game_tests_without_game_files(self) -> None:
         with (
             patch.object(check, "files", return_value=["tools/check.py"]),
