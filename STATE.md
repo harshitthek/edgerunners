@@ -99,8 +99,12 @@ Entering a fresh vendor resets stock. Leaving discards the old room object.
   `1 + 6 × (floor − 1) + room_index + (1 if lift else 0)`, plus 1 to the
   minimum on a live mimic, capped by `turn + 1` and possible mimic ambushes
   (`2 × max(0, floor − 2)` on prior floors plus eligible rooms 2–3 on the
-  current floor). Non-boss kills must fit cleared combat slots, accounting
-  for forced room 2–3 mimic kills implied by excess `encounter_id`.
+  current floor).
+- Each completed floor allows at most four clears without a non-boss kill
+  (rooms 2–4 and the boss). Clearing room 1 always requires a kill. Each
+  mimic ambush inferred from `encounter_id` replaces a peaceful room, so
+  count a kill unless the mimic is still live or could have been skipped.
+  Count each defeated enemy only once.
 
 ### Example room objects
 
@@ -142,7 +146,9 @@ are alternatives for room 5, never simultaneous.
   sequential descending `run_id`, nonincreasing `ended_at` capped at
   `updated_at`, `bosses_slain == floor − 1`,
   `2 × (floor − 1) ≤ rooms_cleared ≤ 5 × (floor − 1) + 4` and bounded
-  non-boss kills. Each summary has `run_id`, `floor`, `rooms_cleared`, `turn`,
+  non-boss kills. On the final floor only rooms 2–4 can count as peaceful
+  clears. A previous run must end by the time of the oldest retained log
+  entry for the current run. Each summary has `run_id`, `floor`, `rooms_cleared`, `turn`,
   `kills`, `bosses_slain`, `ended_at` and `leaders`. Snapshot at most three
   ranked hero records with their `actor_id`. Include at least one leader.
   Leader totals cannot exceed `turn` or `kills`. With fewer than three

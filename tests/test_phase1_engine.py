@@ -192,9 +192,10 @@ def _load_scenario(scenarios: list[dict[str, Any]], name: str) -> dict[str, Any]
 
 
 class ExtendedFixturesReplayTests(unittest.TestCase):
-    def _replay_fixture(self, name: str) -> None:
+    def _replay_fixture(self, name: str, expected_moves: int) -> None:
         scenarios: list[dict[str, Any]] = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
         scenario = _load_scenario(scenarios, name)
+        self.assertEqual(len(scenario["moves"]), expected_moves)
         state = validate_state(copy.deepcopy(scenario["initial"]))
         for move in scenario["moves"]:
             ev: dict[str, Any] = move["event"]
@@ -264,9 +265,15 @@ class ExtendedFixturesReplayTests(unittest.TestCase):
                 self.assertEqual(next_state, snapshot)
 
     def test_extended_fixtures_replay(self) -> None:
-        for name in ("two_buyers", "locked_heavy_miss", "cooldown_boundaries", "wipe_and_duplicate_reset"):
+        expected_moves = {
+            "two_buyers": 2,
+            "locked_heavy_miss": 2,
+            "cooldown_boundaries": 2,
+            "wipe_and_duplicate_reset": 3,
+        }
+        for name, count in expected_moves.items():
             with self.subTest(scenario=name):
-                self._replay_fixture(name)
+                self._replay_fixture(name, count)
 
     def test_missing_or_malformed_fixture_fails(self) -> None:
         scenarios: list[dict[str, Any]] = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
