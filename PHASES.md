@@ -1,8 +1,8 @@
 # Development phases
 
-**Phase 1 passed the offline checks.** Phase 2 has not started. Hosted
-gameplay remains disabled. Record the revision, environment, command and
-outcome at each gate. Check an item only when its evidence exists.
+**Phase 2 passed the offline checks.** Hosted gameplay remains disabled.
+Record the revision, environment, command and outcome at each gate.
+Check an item only when its evidence exists.
 
 ## Phase 0. Design
 
@@ -91,7 +91,7 @@ Phase 2 tests rendering itself. Phase 4 tests publication and recovery.
 
 **Exit gate.** `python -B -m unittest discover -s tests -t . -v` executes
 every required game suite, and `tools/check.py` enforces at least one passing
-test in each of the six required game modules (`tests.test_combat_slice`,
+test in each of the six Phase 1 game modules (`tests.test_combat_slice`,
 `tests.test_phase1_engine`, `tests.test_persistence`, `tests.test_contract`,
 `tests.test_save_integrity`, `tests.test_balance`) plus
 `tests.test_balance.FullBalanceProtocolTests.test_1500_distinct_runs_and_real_outcomes`.
@@ -102,16 +102,34 @@ tuning or document an approved design change if a target fails.
 
 ## Phase 2. Board and SVG
 
-- [ ] Add `engine/render_svg.py`, `engine/render_board.py`, renderer tests
+- [x] Add `engine/render_svg.py`, `engine/render_board.py`, renderer tests
   and `tests/preview_svgs.py`. Generate the gallery under `.edgerunners/`.
-- [ ] Exercise all roster entries, room variants, trail states, lift, wipe,
+- [x] Exercise all roster entries, room variants, trail states, lift, wipe,
   critical HP, long names, maximum displayed stats and empty leaderboards.
-- [ ] Compare repeated render bytes. Parse XML. Test escaped strings, invalid
+- [x] Compare repeated render bytes. Parse XML. Test escaped strings, invalid
   control characters, blocked scripts and external resources, link encoding,
   legal command versions and plain-text controls with badges unavailable.
-- [ ] Check the first frame, reduced motion, contrast and clipping on light
+- [x] Check the first frame, reduced motion, contrast and clipping on light
   and dark backgrounds at 320, 768 and 860 pixels. Verify rendering leaves
   inputs and files unchanged outside explicit output operations.
+
+The [gallery instructions](./docs/testing.md#scene-gallery) cover the three
+additional required test modules. To identify the tested Phase 2 snapshot,
+compare `git ls-tree 60b9890 -- engine tests tools` with these Git tree IDs.
+
+| Directory | Tested tree |
+| --- | --- |
+| `engine` | `f94646a6bdc27225247c451a6ec102fc8b6f4079` |
+| `tests` | `60640983cf0f41a74082183aeee4381b562ed384` |
+| `tools` | `30651bf9e29f1a1d8b0e327d402d13aabcdcfd30` |
+
+On Windows 11 with CPython 3.11.9, two runs of `python -B -m tests.preview_svgs`
+produced identical SHA-256 hashes for all 85 files. Markdown-It parsed
+92 action links across all 17 commands. Tests played each link with draws
+of 0 and 99, then checked the same link for a second player. In local
+Chrome 159, all 28 scenes fit the three widths on both backgrounds.
+Inline SVG checks found no overlapping or clipped text at the start or
+midpoint of motion. Reduced motion stopped all 28.
 
 **Exit gate.** The growing test suite passes and `python -m tests.preview_svgs`
 produces a reviewed local gallery. GitHub cache and animation behavior still

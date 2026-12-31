@@ -1,11 +1,9 @@
 # Testing edgerunners
 
-Offline Phase 1 implements the engine, explicit atomic saves, unit and
-replay tests, and the balance harness locally. Board rendering, the CLI, the
-Discord sender, the player workflow and hosted gameplay remain pending. Run
-the game tests with `python -B -m unittest discover -s tests -t . -v` and
-print the simulation report with `python -B -m tests.balance`. A green local
-result says nothing about human playtests, GitHub rendering or live turns.
+Run the offline engine and rendering tests with
+`python -B -m unittest discover -s tests -t . -v`. Print the simulation
+report with `python -B -m tests.balance`. The CLI, Discord sender and
+gameplay workflow remain pending.
 
 ## Developer setup
 
@@ -43,9 +41,9 @@ formatting fixes. Review any proposed reformat before applying it yourself.
 | --- | --- |
 | Source tree | UTF-8, LF, final newline, whitespace, JSON syntax, regular files and no runtime paths. Review intentional binary additions separately. |
 | Documentation | Every Markdown path in the inventory, including the hidden PR template. Relative inline links must match exact paths and simple unique headings. Review external links and the future board manually. |
-| Spelling | Typos checks source text. Generated dependency lockfiles are excluded from spelling. |
+| Spelling | Typos checks source text, including SVG. It skips binary images, fonts and generated dependency lockfiles. |
 | Developer Python | Ruff lint and format check, mypy, then the tests under `tools/`. Empty and all-skipped suites fail. |
-| Game tests | Require a passing test in each of the six game modules and a passing 1,500-run test. See [replay and phase evidence](#replay-and-phase-evidence). |
+| Game tests | Require a passing test in each of the nine game modules and a passing 1,500-run test. See [replay and phase evidence](#replay-and-phase-evidence). |
 | Workflows | Run actionlint on every workflow. Review event inputs, permissions, SHA pins and script boundaries separately. |
 | Changelog | Check syntax locally. Check the staged change before committing and the range before submitting a PR. |
 
@@ -111,9 +109,9 @@ each other.
 | Push succeeds and reply fails | Repair the reply from the receipt. No second commit, roll or alert. |
 | Valid save with outdated board | Reject publication. Require exactly four regular paths and reproduce all three projections byte for byte. |
 
-Starting with Phase 1, require the game suite independently of the tooling
-tests. Run `python -B -m unittest discover -s tests -t . -v` and run
-`tools/check.py` to confirm at least one passing test in each of the six
+Run the game suite independently of the tooling tests. Run
+`python -B -m unittest discover -s tests -t . -v` and run
+`tools/check.py` to confirm at least one passing test in each of the nine
 required game modules and that
 `tests.test_balance.FullBalanceProtocolTests.test_1500_distinct_runs_and_real_outcomes`
 passes. Run `python -B -m tests.balance` to print the offline balance report.
@@ -126,9 +124,7 @@ or censored runs and retain the failing seed and turn. Compare the
 simulation policies or replay fixtures. It covers the full draw range,
 queued moves, restart boundaries, numeric overflow and malformed saves.
 
-In Phase 2, compare the replay's buttons with the board and inspect the
-gallery at 320, 768 and 860 pixels with static images, reduced motion,
-both themes and unavailable badges. In Phase 3, reuse the same inputs
+In Phase 3, reuse the same inputs
 for the CLI and mocked Discord assertions. Phase 4 scopes host admission
 checks, durable Git receipts, disposable repositories for push races, stale
 projections and feedback recovery. Verify the chosen actionlint version
@@ -137,3 +133,43 @@ understands `queue: max` then.
 Keep simulation time separate from hosted queue, execution and end-to-end
 time. Record the revision, commands, OS, tools and remaining uncertainties.
 Use [the phase gates](../PHASES.md) for release evidence.
+
+## Scene gallery
+
+Run these commands at the repository root with Python 3.11 or later.
+
+```sh
+python -B -m unittest tests.test_snapshot_contract tests.test_board_integration tests.test_renderers -v
+python -B -m tests.preview_svgs
+```
+
+Open `.edgerunners/phase2/index.html` locally. Toggle the backdrop or choose
+**Compare light and dark backgrounds** to see the same scene on both at up
+to 320 pixels wide. Resize the browser to check other widths.
+Each of the 28 examples has its own `BOARD.md`,
+`HALL_OF_FAME.md` and `assets/scene.svg`. The samples use synthetic saves
+and a placeholder repository. Inspect the prefilled titles locally without
+submitting Issues. The generator checks every destination before replacing
+files, then replaces each file atomically and writes the index last.
+If interrupted, rerun the command to finish the rebuild. Leave this directory
+out of Git.
+
+Check both themes at 320, 768 and 860 pixels. With reduced motion enabled,
+look for a stationary warning below 25% HP. A wipe takes precedence over
+that warning. Check the original number in Markdown when a large stat uses
+a suffix in the image. Hide the image and verify that every legal action,
+warning and cooldown remains readable.
+
+Compare the [static opening scene](./screenshots/phase-2-opening.png) and
+[320-pixel gallery](./screenshots/phase-2-mobile.png) with a fresh preview.
+Both screenshots use reduced motion in Chrome 159 on Windows 11.
+
+The [snapshot checks](../tests/test_snapshot_contract.py) cover replay,
+read-only rendering and SVG references. The [integration tests](../tests/test_board_integration.py)
+play through a floor using the generated links. They reuse each preview
+link as a second player. Only attacks against the same live target can
+survive a turn change. The tests compare the displayed scan odds with all
+100 rolls for each combination of low HP, full inventory and an existing
+lock. They also check wipe, restart and gallery file safety.
+The [renderer tests](../tests/test_renderers.py)
+cover the roster, Markdown escaping, archive limits and deterministic output.

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
 LOCKS = {"tools/quality/package-lock.json", "uv.lock"}
+BINARY_SUFFIXES = {".gif", ".png", ".jpg", ".webp", ".woff2"}
 MARKDOWN = "tools/quality/node_modules/markdownlint-cli2/markdownlint-cli2-bin.mjs"
 LINK = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
 FORBIDDEN = {"state.json", "BOARD.md", "HALL_OF_FAME.md", "assets/scene.svg", "result.json"}
@@ -23,6 +24,9 @@ REQUIRED_GAME_MODULES = (
     "tests.test_persistence",
     "tests.test_save_integrity",
     "tests.test_contract",
+    "tests.test_snapshot_contract",
+    "tests.test_board_integration",
+    "tests.test_renderers",
     "tests.test_balance",
 )
 REQUIRED_GAME_TESTS = (
@@ -69,7 +73,7 @@ def source_checks(names: list[str]) -> None:
         if path.is_symlink() or not path.is_file():
             errors.append(f"{name}: expected a regular file")
             continue
-        if path.suffix.lower() in {".gif", ".png", ".jpg", ".webp", ".woff2"}:
+        if path.suffix.lower() in BINARY_SUFFIXES:
             continue
         data = path.read_bytes()
         if b"\r" in data or not data.endswith(b"\n"):
@@ -145,6 +149,9 @@ def main() -> int:
     names = files()
     docs = [f":{name}" for name in names if name.lower().endswith((".md", ".markdown"))]
     python = [name for name in names if name.endswith(".py")]
+    spelling = [
+        name for name in names if name not in LOCKS and Path(name).suffix.lower() not in BINARY_SUFFIXES
+    ]
     workflows = [
         name for name in names if name.startswith(".github/workflows/") and name.endswith((".yml", ".yaml"))
     ]
@@ -170,7 +177,7 @@ def main() -> int:
     check("Git whitespace", lambda: command("git", "diff", "--check", "HEAD"))
     check("Changelog format", lambda: command(sys.executable, "-B", "tools/changelog.py", "--file"))
     check("Markdown", lambda: command("node", MARKDOWN, "--no-modules", *docs))
-    check("Spelling", lambda: command("typos", "--config", "_typos.toml", "--", *sorted(set(names) - LOCKS)))
+    check("Spelling", lambda: command("typos", "--config", "_typos.toml", "--", *spelling))
     check("Workflows", workflow_checks)
     check("Ruff", lambda: command("ruff", "check", "--", *python))
     check("Formatting", lambda: command("ruff", "format", "--check", "--", *python))
