@@ -1,6 +1,6 @@
 # Development phases
 
-**Phase 2 passed the offline checks.** Hosted gameplay remains disabled.
+**Phase 3 passed the offline checks.** Hosted gameplay remains disabled.
 Record the revision, environment, command and outcome at each gate.
 Check an item only when its evidence exists.
 
@@ -115,7 +115,7 @@ tuning or document an approved design change if a target fails.
 
 The [gallery instructions](./docs/testing.md#scene-gallery) cover the three
 additional required test modules. To identify the tested Phase 2 snapshot,
-compare `git ls-tree HEAD -- engine tests tools` with these Git tree IDs.
+compare `git ls-tree 60b9890 -- engine tests tools` with these Git tree IDs.
 
 | Directory | Tested tree |
 | --- | --- |
@@ -137,17 +137,24 @@ need a live check.
 
 ## Phase 3. CLI and Discord
 
-- [ ] Implement `engine/cli.py` and `engine/discord.py` with the [result
+- [x] Implement `engine/cli.py` and `engine/discord.py` with the [result
   contract](./ARCHITECTURE.md#cli-and-feedback). Test every status, malformed
   environment input, typed bypass, redaction and temporary output isolation.
-- [ ] With mocked network calls, cover all seven highlights, combined events,
+- [x] With mocked network calls, cover all seven highlights, combined events,
   missing secret, redirects, invalid URLs, 404, fractional and excessive 429
   delays, timeouts, ambiguous sends, disabled mentions, link removal and limits.
   Verify zero calls before confirmed publication or during recovery.
 
-**Exit gate.** Exercise init, play and render in a disposable directory.
-Validate the four runtime outputs and temporary result. Verify failure paths,
-no real requests and no writes to the source tree.
+**Exit gate.** The [CLI checks](./docs/testing.md#offline-cli) run `init`,
+`play` and `render` in a disposable directory. They verify the four runtime
+files, isolated result, unchanged input, failed writes and rejected moves.
+All 13 moves in five shared fixtures ran through disk and mocked delivery.
+
+On the Phase 3 working tree based on `60b9890`, the 49 focused tests passed
+on Windows 11 (CPython 3.11.9) and Ubuntu under WSL (CPython 3.12.3).
+`python -B -m unittest discover -s tests -t . -v` ran 157 tests. Windows
+skipped real symlink creation and passed 156. Ubuntu passed all 157.
+No live webhook, GitHub Issue or state publication was involved.
 
 ## Phase 4. Workflow and recovery
 

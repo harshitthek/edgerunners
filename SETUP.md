@@ -1,8 +1,8 @@
 # Deployment and recovery
 
-This runbook covers the planned play workflow. The engine and
-[board previews](./docs/testing.md#scene-gallery) run locally. The CLI,
-Discord sender and gameplay workflow remain pending. Follow the
+This runbook covers the planned play workflow. Try the [offline CLI](./docs/testing.md#offline-cli)
+and [board previews](./docs/testing.md#scene-gallery) without credentials.
+Discord delivery has only been tested with mocks. Follow the
 [phase gates](./PHASES.md) before attempting deployment.
 
 ## Before live play
@@ -70,7 +70,10 @@ repository variable, local file, Issue, screenshot, console or commit.
 
 Pass the secret only to the sender step. If exposed, revoke it in Discord
 immediately and replace it before re-enabling notifications. Remove the
-obsolete secret on a 404. A warning never requires replaying a move.
+obsolete secret on a 404. The sender disables further sends in that process
+only. A fresh job cannot see the previous warning. Keep the sender step
+disabled until the obsolete secret is removed or replaced. A warning never
+requires replaying a move.
 [Sender behavior and failure limits](./ARCHITECTURE.md#discord)
 
 ## First deployment

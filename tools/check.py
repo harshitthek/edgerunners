@@ -27,6 +27,10 @@ REQUIRED_GAME_MODULES = (
     "tests.test_snapshot_contract",
     "tests.test_board_integration",
     "tests.test_renderers",
+    "tests.test_cli",
+    "tests.test_cli_contract",
+    "tests.test_discord",
+    "tests.test_delivery_contract",
     "tests.test_balance",
 )
 REQUIRED_GAME_TESTS = (

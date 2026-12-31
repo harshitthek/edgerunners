@@ -189,6 +189,9 @@ class ToolTests(unittest.TestCase):
                 check.run_tests("dummy")
 
     def test_required_game_modules_guard(self) -> None:
+        for module in ("test_cli", "test_cli_contract", "test_discord", "test_delivery_contract"):
+            self.assertIn(f"tests.{module}", check.REQUIRED_GAME_MODULES)
+
         def ok(case: unittest.TestCase) -> None:
             case.assertTrue(True)
 

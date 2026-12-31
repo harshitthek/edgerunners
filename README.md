@@ -3,7 +3,8 @@
 Climb a corporate megatower with one shared party. Each floor has five
 rooms, and the boss guards the lift.
 
-**Phase 2 runs offline.** The engine supports all 17 commands. Run
+**Phase 3 runs offline.** [Try a local turn](./docs/testing.md#offline-cli)
+with the same engine that handles all 17 commands. Run
 `python -B -m tests.preview_svgs` to [preview the board and 28 scenes](./docs/testing.md#scene-gallery).
 See the [balance results](./docs/balance.md) for solo and group timings.
 The live board and gameplay workflow are still pending. Opening an Issue
