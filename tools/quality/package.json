@@ -1,0 +1,8 @@
+{
+  "name": "edgerunners-markdown",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "devDependencies": {
+    "markdownlint-cli2": "0.25.0"
+  }
+}

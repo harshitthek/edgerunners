@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change to the game, documentation or tools.
+title: "[idea] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would you change?
+      description: Give an example and mention any effects on other players.
+    validations:
+      required: true

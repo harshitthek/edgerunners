@@ -1,54 +1,141 @@
-# Architecture Decision Records (ADRs)
+# Architecture decisions
 
-Record of the design decisions made before implementing `edgerunners`, including rejected alternatives and trade-offs.
+Phase 0 design record. The original ten decisions retain their numbers.
+The revised rules in ADR-011 through ADR-016 replace earlier assumptions
+about hosting, identity, recovery, automatic setup and command freshness.
 
----
+## ADR-001 — Standard library engine
 
-## ADR-001: Pure Python Standard Library Engine
-- **Decision:** Implement `engine/` with zero third-party packages; run directly on the Python 3.12+ preinstalled on `ubuntu-latest`.
-- **Why:** Eliminates `pip install` latency, lockfile drift, and supply-chain risk. Total runner execution stays fast (~8–15s per move).
-- **Rejected:** Pillow raster PNG/GIF rendering (slower install, heavier binary diffs in git), Node/TS build step (unnecessary complexity for a single-state turn engine).
+Use typed Python 3.11+ without third-party Python packages. Check the
+preinstalled interpreter at runtime. Avoid package installation, binary
+rendering dependencies and a frontend build. Runner speed is unmeasured.
+Record dispatch delay, execution and end-to-end latency separately.
 
-## ADR-002: Separate `state` Orphan Branch + `BOARD.md` Live Arena
-- **Decision:** Keep `main` strictly for code, tests, workflow, docs, and a static launcher `README.md`. Commit all mutable runtime files (`state.json`, `assets/scene.svg`, `BOARD.md`, `HALL_OF_FAME.md`) to an auto-bootstrapped orphan `state` branch.
-- **Why:** Keeps code history clean and avoids stale `raw.githubusercontent.com` (~5 min) caching illusions on `main/README.md`. Inside `state/BOARD.md`, every commit updates `./assets/scene.svg?v=r{run}-t{turn}` so cache busts immediately and buttons always match the active phase.
-- **Rejected:** Committing turns directly to `main` (pollutes commit log with thousands of bot commits).
-- **Bootstrap:** `play.yml` creates `state` automatically on the first run if `origin/state` is missing, removing manual setup friction.
+## ADR-002 — Orphan state branch
 
-## ADR-003: 100% Player-Triggered (No Cron / `tick.yml`)
-- **Decision:** Do not include any `schedule:` workflow in v1.
-- **Why:** Simpler operations, zero wasted runner minutes on idle repos, avoids GitHub's 60-day inactivity auto-disable quirk, and keeps the game state strictly tied to player actions.
-- **Rejected:** 6-hour ambient `tick.yml` (adds extra workflow complexity and noise for minimal gameplay value).
+Keep `main` static between releases. Publish one coherent snapshot on
+`state` with a Markdown board and self-contained SVG. An orphan history
+keeps gameplay out of the source log. It still contributes to clone size.
+Versioned image URLs are cache hints. Markdown carries everything needed
+to play when the image is stale, static or missing.
 
-## ADR-004: `concurrency` with `queue: max`
-- **Decision:** Use `concurrency: { group: edgerunners-state, queue: max }` in `play.yml`.
-- **Why:** Default GitHub Actions concurrency only keeps 1 running + 1 pending run per group — even with `cancel-in-progress: false`, a 3rd arriving run cancels the 2nd pending run silently. `queue: max` queues up to 100 runs FIFO without dropping intermediate player turns.
-- **Rejected:** `cancel-in-progress: false` alone (drops middle player turns during bursts), per-run unique concurrency groups (causes push conflicts and lost writes).
+## ADR-003 — Player-triggered turns
 
-## ADR-005: Short `[run]` Command Tag
-- **Decision:** Trigger turns with Issue titles matching `[run] <command>`.
-- **Why:** Faster to read and type than `[edgerunners] <command>`, while keeping the repository name `edgerunners`.
-- **Rejected:** `[edgerunners]` (verbose), bare titles without prefix (risks triggering on normal bug reports or discussions).
+Only an opened player Issue advances play. No `schedule`, `tick.yml` or
+background game clock. Manual initialization and isolated smoke tests are
+administrative operations. Recovery never invents a player action.
 
-## ADR-006: 5-Minute Per-Player Cooldown with Pruned Storage
-- **Decision:** Enforce a `300s` cooldown per GitHub username inside a dedicated `cooldowns{}` map pruned to entries `< 600s` old on every turn. Reset `heroes{}` on `new_run`.
-- **Why:** Prevents single-user spam and protects runner minutes without bloating `state.json` indefinitely across thousands of historical visitors.
-- **Owner escape hatch:** Manual `workflow_dispatch` runs expose an optional `bypass_cooldown` boolean for owner smoke tests.
+## ADR-004 — Serialize state writers
 
-## ADR-007: Punchy Combat Pacing & No Dead `scan` Rolls
-- **Decision:** Tune standard enemies for 2–3 hits and bosses for 4–6 hits, verify the wipe curve with a 500-run Monte Carlo simulation (targeting Floor 3–6), and guarantee `scan` never returns an empty outcome.
-- **Why:** With a 5-minute per-player cooldown, slow HP sponges or null rolls feel punishing and drive players away.
+Keep `concurrency: { group: edgerunners-state, queue: max }` on publishing
+jobs. The default replaces existing pending work. The larger queue accepts
+up to 100 pending jobs in group-wait order. Overflow or cancellation can
+leave open Issues. [GitHub queue semantics](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)
+make an explicit recovery procedure necessary.
 
-## ADR-008: Highlights-Only Discord Webhook via Secret
-- **Decision:** Send Discord embeds only when `changed == true` AND the turn generated at least one highlight event (`boss_spawn`, `boss_kill`, `mimic_ambush`, `level_up`, `floor_ascend`, `gameover`, `new_run`), using `secrets.DISCORD_WEBHOOK_URL`.
-- **Why:** Keeps the Discord channel exciting instead of noisy, prevents spam Issues from bypassing cooldown to flood Discord, and stays safely under webhook rate limits.
-- **Hardening:** `allowed_mentions: {"parse": []}`, markdown sanitization, HTTP `429 Retry-After` single retry, non-fatal failure logging, and never committing the webhook URL.
-- **Rejected:** Every-move notifications (too noisy for active groups and risky if abused), notifying on rejected moves (bypasses cooldown).
+## ADR-005 — Short command tag
 
-## ADR-009: Original Cyberpunk IP
-- **Decision:** Use original faction/enemy/boss/weapon names and original vector SVG artwork.
-- **Why:** Keeps the repository clean of copyrighted character names, logos, or sprites while preserving the cyberpunk megatower atmosphere.
+Reserve `[run]` followed by one ASCII space for gameplay. Short manual `attack` and `heavy` commands
+target the current fight. Board links add version fields under ADR-012.
+No v1 aliases. Keep non-game Issues out of the gameplay job.
 
-## ADR-010: Tight V1 Scope
-- **Decision:** Defer runner classes, persistent cross-run relics, zero-build GitHub Pages UI, batch-drain issue processing, and seasonal raid bosses to post-v1.
-- **Why:** Ships a clean, well-tested, balanced core loop first without speculative complexity.
+## ADR-006 — Five-minute account cooldown
+
+Use durable GitHub account IDs. A login can change. Record resolution time
+on accepted actions, retain entries younger than 600 seconds and preserve
+them through resets. This limits one account's moves. It cannot prevent
+duplicate accounts, Issue spam or runner allocation. Bypass applies only
+to owner smoke tests in a sandbox.
+
+## ADR-007 — Combat and scanning
+
+Aim for 2–3 normal hits and 4–6 boss hits at reference strength. Every
+accepted scan yields a reward or visible risk. [Phase 1](./PHASES.md#phase-1-engine-and-balance)
+defines the simulation gates. The target wipe range of floors 3–6 remains
+untested.
+
+## ADR-008 — Discord highlights
+
+An optional post-publication sender combines significant events into one
+embed. Cooldown rejections and routine actions stay off Discord. Losing a
+notification on an uncertain delivery is preferable to repeating a turn
+or flooding a channel. See [sender rules](./ARCHITECTURE.md#discord).
+
+## ADR-009 — Original cyberpunk setting
+
+Use original worldbuilding and vector art. The [MIT license](./LICENSE)
+covers our contributions. Preserve the creator's attribution and applicable
+terms for any permitted third-party artwork in [CREDITS.md](./CREDITS.md).
+
+## ADR-010 — V1 scope
+
+Defer runner classes, permanent relics, a Pages client, batch processing,
+season resets and raid bosses. Add them only after measuring gameplay and
+operating costs.
+
+## ADR-011 — Keep Actions conditional on eligibility
+
+GitHub Actions remains the intended host. GitHub's [additional terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)
+identify serverless application use as a concern under disproportionate
+load, and limit hosted runner activity to work related to the repository's
+software lifecycle. Free public compute does not settle this use case.
+
+Keep the engine independent of GitHub. Develop and test locally. Confirm
+eligibility for this workload with GitHub before hosted gameplay, including
+a live pilot. If unresolved or declined, leave gameplay disabled and revisit
+the host with the owner. No alternate service is authorized by this decision.
+
+## ADR-012 — Bind intent to a snapshot
+
+Version every board command with run, encounter and turn. Concurrent
+attacks against the same enemy can proceed. A different fight invalidates
+the link. Other commands require an exact turn so delayed clicks cannot
+spend resources, take a route or reset a later wipe. Typing an unversioned
+attack explicitly opts into current-fight behavior.
+
+## ADR-013 — Publish once and reconcile
+
+The fast-forward push is the commit point. A rebase can replay damage or
+rewards against the wrong snapshot. Recompute after a race. Keep durable
+event receipts in the same commits as the four runtime files. Recover
+feedback from receipts without replaying the command. Preserve [receipt
+history](./ARCHITECTURE.md#publishing-a-turn) across recovery.
+
+## ADR-014 — Explicit first deployment
+
+A missing branch alone cannot distinguish an empty deployment from lost
+history. The owner arms initialization once for a fresh deployment. An
+owner dispatch or the first pilot attack creates the branch. A missing or
+corrupt save after initialization requires [recovery](./SETUP.md#recovery).
+
+## ADR-015 — Reproducible turns without a public future seed
+
+The engine takes explicit clock values and random draws. A live adapter
+draws fresh randomness after validation. Simulation supplies a repeatable
+stream. A recorded sequence reproduces a resolved turn given the same
+input state and rules. Publishing a run seed would reveal future outcomes.
+
+## ADR-016 — Bound abuse and retention
+
+Co-op is open to eligible GitHub accounts. The game makes no claim of
+one account per human. Filter early, limit traffic and pause during abuse.
+Keep account cooldowns separate from run scores. Freeze a bounded summary
+at wipe, clear active heroes on restart and measure repository growth.
+See [operating limits](./SETUP.md#moderation) before inviting players.
+
+## ADR-017 — Separate source checks from turns
+
+Run read-only [CI](./.github/workflows/ci.yml) for PRs targeting `main`
+and pushes to `main`. Run the same checks locally. Keep developer packages,
+formatters, simulations and PR code out of the gameplay workflow. Only
+`play.yml` may publish turns. Approval for source CI grants no permission
+to run a live game.
+
+## ADR-018 — Record each source change
+
+Require a fresh [Unreleased](./CHANGELOG.md#unreleased) entry for every
+source commit and for each PR as a whole. Check the staged file locally
+and compare every submitted commit to its first parent in CI. Checking
+only the PR tip would hide missing notes in earlier commits. Keep the
+existing four-file limit on `state`, where receipts describe each move.
+See [contributor instructions](./CONTRIBUTING.md) for merges and releases.

@@ -1,54 +1,90 @@
-# AGENTS.md
+# Working on edgerunners
 
-Instructions and invariants for contributors and AI agents working on `edgerunners`.
+Read [ARCHITECTURE.md](./ARCHITECTURE.md), [DECISIONS.md](./DECISIONS.md)
+and [PHASES.md](./PHASES.md) before modifying code. Consult
+[GAMEPLAY.md](./GAMEPLAY.md) for transitions, [STATE.md](./STATE.md) for
+save invariants and [SETUP.md](./SETUP.md) for operations. Respect the
+current phase. Obtain the owner's approval before starting implementation.
 
----
+## Security
 
-## Project Summary
-`edgerunners` is a 100% player-triggered cyberpunk tower RPG driven by GitHub Issues (`[run] <cmd>`), a single GitHub Actions workflow (`.github/workflows/play.yml`), pure Python 3 stdlib (`engine/`), an orphan `state` branch (`state.json`, `assets/scene.svg`, `BOARD.md`, `HALL_OF_FAME.md`), and highlights-only Discord webhook notifications.
+1. Pass Issue fields and secrets only via step-scoped `env`. Never interpolate
+   event fields, inputs or secrets into shell `run` blocks or GitHub Script
+   `script` inputs. Never evaluate input or echo raw titles to logs or output files.
+2. Never access, forward, store or log an Issue body in game or workflow logic.
+   Read only the title and allowlisted actor, Issue, repository and workflow
+   metadata. Never dump the event context or entire Issue API responses.
+3. Keep `DISCORD_WEBHOOK_URL` only in GitHub Secrets and the sender's process
+   environment. Never log, store in a file or commit a webhook URL or token.
+   No raw HTTP errors, credential-bearing traces or redirects.
+4. Include `allowed_mentions: {"parse": []}` in every Discord payload.
+   Strip Markdown links, raw URIs, backticks and control characters from
+   dynamic text. Construct links only from trusted repository metadata.
+5. Key identity by account ID. Require a full login match against
+   `[A-Za-z0-9_-]{1,39}`. Reject malformed values. Escape each output for its
+   destination. Remove invalid XML characters and use `html.escape(..., quote=True)`
+   on every dynamic SVG string.
+6. Run no gameplay job for bots, PRs or unrelated Issues. Require author type
+   `User` and `!endsWith(github.event.issue.user.login, '[bot]')`. Restrict
+   dispatch by owner ID and trusted ref. Only disposable smoke runs may bypass
+   cooldowns. Use full action SHAs, narrow job permissions and reviewed source.
 
-Read [ARCHITECTURE.md](./ARCHITECTURE.md), [DECISIONS.md](./DECISIONS.md), and [PHASES.md](./PHASES.md) before modifying code.
+## Branches and persistence
 
----
+1. Keep `main` free of runtime data. The orphan `state` branch contains exactly
+   `state.json`, `assets/scene.svg`, `BOARD.md` and `HALL_OF_FAME.md`.
+   Keep separate checkouts, append `[skip ci]` to state commits, and execute
+   nothing from `state`. Never commit `result.json`. Use `.edgerunners/` for
+   explicit local outputs.
+2. Keep `.github/workflows/ci.yml` read-only for source changes. Only the
+   planned `.github/workflows/play.yml` may process moves. No `schedule`,
+   `tick.yml` or background turns. Keep gameplay disabled until the owner
+   confirms hosting eligibility and approves live testing.
+3. All writers share `concurrency: { group: edgerunners-state, queue: max }`.
+   Preserve durable event receipts. On a race re-read and recompute. Never
+   rebase generated content, force-push or infer a reset from a missing ref.
+   Reconcile committed events without taking another turn.
+4. Keep `engine/` typed, small and standard-library-only on Python 3.11+.
+   Verify the preinstalled interpreter on `ubuntu-latest`. No `pip` installs
+   or `actions/setup-python`. Keep developer tools out of play.
+5. Validate saves before and after moves. Replace `state.json` atomically.
+   A rejected move, read, render or export cannot change game data. Prune
+   cooldowns to ages below 600 seconds on acceptance. Cap the log at 12
+   entries and the Hall of Fame at 25. Archive once at wipe. Clear heroes
+   and preserve unexpired cooldowns on `new_run`.
 
-## Non-Negotiable Invariants
+## Gameplay, artwork and notifications
 
-### Security
-1. **Never interpolate untrusted GitHub event fields into shell `run:` blocks.** Pass `issue.title`, `user.login`, `issue.number`, and secrets exclusively via `env:`.
-2. **Never read or forward the Issue `body`.** Only parse `title` and `user.login`.
-3. **Never store, log, or commit `DISCORD_WEBHOOK_URL` or any webhook URL/token.** Read strictly from environment/GitHub Secrets.
-4. **Always include `allowed_mentions: {"parse": []}`** in Discord webhook payloads and strip markdown links/backticks from dynamic fields.
-5. **Always sanitize usernames** to `[A-Za-z0-9_-]` (max 39 chars) and escape every dynamic SVG string with `html.escape(..., quote=True)`.
-6. **Never trigger workflows on bot accounts or bot commits.** Guard `play.yml` with `!endsWith(github.event.issue.user.login, '[bot]')` and append `[skip ci]` to `state` branch commits.
+1. Use original cyberpunk characters and designs. Never copy franchise
+   characters, logos or sprites. Follow [CREDITS.md](./CREDITS.md) for any
+   permitted third-party artwork, including its artist, license and notices.
+2. SVG must be deterministic and self-contained. No scripts, event handlers,
+   external resources or fonts. Every control and warning must work in
+   Markdown without images or motion.
+3. Every accepted `scan` has a visible outcome. Validate action costs and
+   board versions before random draws. Only `attack` and `heavy` allow
+   unversioned manual requests. Keep UI and engine action rules identical.
+4. Discord is optional. Only send once after a confirmed new move with
+   `changed == true` and an allowed highlight (`boss_spawn`, `boss_kill`,
+   `mimic_ambush`, `level_up`, `floor_ascend`, `gameover`, `new_run`).
+   Use bounded timeouts and at most one 429 retry. Warn safely on failures
+   and never fail the game turn or workflow because of a webhook.
 
-### Architecture & Branches
-7. **Keep `main` free of runtime state.** Never commit `state.json`, generated `assets/scene.svg`, `BOARD.md`, or `HALL_OF_FAME.md` to `main`.
-8. **No `tick.yml` or cron schedules** in v1 — the game is strictly player-triggered.
-9. **Keep `concurrency: { group: edgerunners-state, queue: max }`** (never revert to default `cancel-in-progress: false` alone, which drops intermediate pending runs).
-10. **Keep `engine/` pure Python 3 standard library.** Target Python 3.11+ (runs on preinstalled Python 3.12+ on `ubuntu-latest`). Do not add `pip` dependencies or `actions/setup-python`.
-11. **Write `state.json` atomically** (temp file + replace) and keep `cooldowns{}` pruned (`< 600s`), `log[]` capped (`12`), `hall_of_fame[]` capped (`25`), and `heroes{}` reset on `new_run`.
+## Verification
 
-### Gameplay & SVG
-12. **Original cyberpunk IP only.** Do not use copyrighted *Cyberpunk: Edgerunners* character names, logos, or sprites.
-13. **Keep SVG output self-contained and deterministic** (no `<script>`, no external fonts or `<image>` URLs, stable attribute ordering).
-14. **Never add empty/null `scan` outcomes.** Every 5-minute action must produce meaningful feedback.
-15. **Discord alerts stay highlights-only** (`boss_spawn`, `boss_kill`, `mimic_ambush`, `level_up`, `floor_ascend`, `gameover`, `new_run`) and fire only when `changed == true`. Webhook errors must log warnings and never fail the workflow.
-
----
-
-## Code & Style Conventions
-- Type-annotated Python with small, focused modules under `engine/`.
-- Use LF (`\n`) line endings with a trailing newline on every file.
-- Keep `README.md` concise and focused as a static launcher pointing to `state/BOARD.md`.
-- Record significant design changes as a new ADR entry in [DECISIONS.md](./DECISIONS.md) and update phase checkboxes in [PHASES.md](./PHASES.md).
-
-## Verification Commands (Once Code Exists)
-- Run test suite (including XML checks and 500-run Monte Carlo balance test):
-  ```powershell
-  python -m unittest discover -v
-  ```
-- Generate local visual SVG gallery:
-  ```powershell
-  python -m tests.preview_svgs
-  ```
-- Verify workflow safety before committing: confirm no `${{ github.event.* }}` appears inside `run:` blocks and no secrets are hardcoded.
+- Every source commit and PR adds a new entry under [Unreleased](./CHANGELOG.md#unreleased).
+  Follow [the contribution guide](./CONTRIBUTING.md). Check the staged file
+  with `python -B tools/changelog.py --staged` and every commit with
+  `python -B tools/changelog.py --range origin/main HEAD` before opening a PR.
+- Run [source checks](./docs/testing.md#source-checks), `git status --short`
+  and `git diff --check`. Report the commands and outcomes. Never count
+  developer tool tests as engine or balance coverage.
+- Use LF and a final newline on text files. Keep `README.md` a static launcher.
+  Add an ADR for significant design changes and update phase checkboxes only
+  when the work is verified.
+- Write deterministic tests with each phase. Once implemented, run
+  `python -B -m unittest discover -s tests -t . -v` and verify a nonzero count, including
+  the balance protocol. Run `python -m tests.preview_svgs` after Phase 2.
+- Inspect workflow event boundaries, pinned dependencies, publication ordering,
+  staged paths and logs. Report local, simulated and hosted results separately.
+  Never claim a live check from a mock or a planned exit gate.

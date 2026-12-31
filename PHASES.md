@@ -1,99 +1,176 @@
-# Development Phases (`edgerunners`)
+# Development phases
 
-Phased execution plan. Each phase has concrete deliverables and an exit gate before moving forward.
+**Phase 0 is current.** Check an item only when its evidence exists. A plan,
+example or estimate does not count as a measurement. Record the revision,
+environment, command and outcome at each gate.
 
----
+## Phase 0. Design
 
-## Phase 0: Documentation & Architecture (Current)
-**Goal:** Lock design, decisions, and agent guardrails before writing code.
+- [x] Write the [launcher](./README.md), [architecture](./ARCHITECTURE.md),
+  [decisions](./DECISIONS.md), [setup guide](./SETUP.md) and [agent rules](./AGENTS.md).
+- [x] Define [gameplay](./GAMEPLAY.md), [save invariants](./STATE.md),
+  versioned board commands and replay recovery.
+- [x] Record the hosting decision, [license](./LICENSE) and [credits](./CREDITS.md).
+- [x] Add the [contribution guide](./CONTRIBUTING.md), [source checks](./docs/testing.md),
+  [changelog](./CHANGELOG.md), Issue forms, PR template and read-only CI definition.
+- [x] Run the local developer tests and exercise the installed changelog hook
+  with missing and present staged notes.
+- [ ] After publication, verify both CI jobs on GitHub and request approval
+  for required checks on `main`. This is independent of local engine work.
+- [ ] Owner approves the revised design and authorizes Phase 1.
 
-- [x] Finalize architecture & critique fixes (`plan.md`)
-- [x] Create `README.md`
-- [x] Create `ARCHITECTURE.md`
-- [x] Create `DECISIONS.md`
-- [x] Create `PHASES.md`
-- [x] Create `SETUP.md`
-- [x] Create `AGENTS.md`
+**Exit gate.** Local engine work may start after design approval. Hosted
+gameplay has a separate [eligibility check](./SETUP.md#before-live-play).
 
-**Exit gate:** User approves docs and gives go-ahead for implementation.
+## Phase 1. Engine and balance
 
----
+- [ ] Add `engine/__init__.py`, `engine/data.py`, `engine/game.py` and
+  `tests/__init__.py`. Keep the engine independent of GitHub and Discord.
+- [ ] Add discoverable unit tests alongside each command, save validator,
+  cooldown, random outcome and transition. Exercise every reachable phase
+  and prove a legal path to progression or restart without buying anything.
+- [ ] Test absent, empty, malformed, zero, negative, oversized and boundary
+  values. Include cooldown ages 299/300 and 599/600, clock rollback, repeat
+  IDs, renames, stale versions, two attackers and two buyers competing for
+  the last item. Rejections must preserve the complete input and draw stream.
+- [ ] Verify a missed heavy keeps the lock, escape drops it, boss escape
+  fails, mimic loot is exclusive, and the last hit cannot provoke retaliation.
+  Check exact HP boundaries at 0%, 24%, 25% and 26%. Cover forced routes,
+  one-use services, all tiers, level overflow, wipe, archive trimming and restart.
+- [ ] Test corrupted and incompatible saves, interrupted file replacement,
+  read-only rendering inputs, deterministic replay and invariants after each turn.
+  Consume [shared replay examples](./tests/fixtures/turns.json) and extend
+  them with the [remaining cases](./docs/testing.md#replay-and-phase-evidence).
+  Demonstrate each regression test fails if its guard is removed.
 
-## Phase 1: Core Game Engine & Balance
-**Goal:** Pure stdlib cyberpunk tower state machine with verified pacing.
+### Balance protocol
 
-- [ ] `engine/__init__.py`
-- [ ] `engine/data.py` — original enemies, bosses, Black-ICE mimic, 8 weapon/rig tiers, room flavors, command allowlist & aliases
-- [ ] `engine/game.py` — state initialization, action handlers, 5m pruned `cooldowns{}`, `target_lock`, stale-click handling, highlight event flags, atomic state persistence helper, sanitization helpers, Hall of Fame archival
-- [ ] Combat tuning for 5m turns (2–3 hits normal, 4–6 hits boss; non-null `scan`; critical-HP flag below 25%)
+The following are proposed acceptance targets. Phase 1 must measure them.
 
-**Exit gate:** Engine runs end-to-end in Python and passes balance target (500-run Monte Carlo average wipe on Floor 3–6).
+- [ ] Use 500 independent runs per policy, seeds 0–499. Fix the Python minor
+  version and catalog order. Use one `random.Random(seed)` per run with
+  `int(random() * 100)` per draw. Supply simulated UTC seconds. Never wait
+  five real minutes in a test or call an external service.
+- [ ] Run three policies. All take forced routes, ascend immediately, skip
+  unavailable choices and stop on a wipe. The baseline uses `attack`, takes
+  `breach` into room 2 and `vent` into room 3, heals with a Stim at or below
+  35% HP, and uses available services once (loot, sync, patch if hurt,
+  otherwise tune, or buy one affordable weapon tier). The aggressive policy
+  uses `heavy`, always breaches and skips optional services. The survival
+  policy uses `attack`, always vents, scans once where possible, heals with
+  a Stim at or below 50%, then uses the baseline services with one affordable
+  armor upgrade instead of a weapon. At most one purchase per visit. Resolve
+  eligible healing before attacking, scanning, using a service or leaving.
+  Ascend immediately on a lift. A lethal fight ends immediately.
+- [ ] Stop a simulation at 1,000 accepted actions. Flag a surviving run as
+  censored, report it separately and investigate before passing the gate.
+  A nonterminal state with no legal action is always a failure.
+- [ ] Report mean, median, p10 and p90 wipe floors, floor 1 survival, boss
+  attempts and wins, hits per kill, misses, rejected requests and actions
+  per floor for each policy. Inspect floor 4+ separately. Require a baseline
+  mean and median in floors 3–6, at least 80% surviving floor 1, no censored
+  baseline runs and no stuck states across policies. Keep the same seed set
+  when comparing tuning changes.
+- [ ] With starting equipment and ordinary attacks target 2–3 hits on the
+  first enemy and 4–6 on the first boss. Time a direct floor 1 route with
+  two vents, no optional services and ordinary attacks, through ascent.
+  Report each policy's clear times separately. Start with one ready player
+  at time zero. Each account waits 300 seconds after acting. For four players use
+  round-robin actors initially spaced 75 seconds apart. Aim for median
+  clear times through ascent of at most 75 and 20 minutes respectively,
+  excluding host latency. Report actions per player and stale-click rates
+  separately under simultaneous submissions.
 
----
+**Exit gate.** `python -B -m unittest discover -s tests -t . -v` executes
+every required game suite. Reject missing, empty or entirely skipped suites
+and incomplete or duplicate policy/seed pairs. Require all 1,500 runs.
+Attach measured distributions and timing assumptions.
+Revise tuning or document an approved design change if a target fails.
 
-## Phase 2: Animated SVG & Markdown Renderers
-**Goal:** Crisp, deterministic, Camo-safe visuals and live play board.
+## Phase 2. Board and SVG
 
-- [ ] `engine/render_svg.py` — `860x470` animated neon SVG covering all enemies, bosses, mimic, cache (open/closed), augment node, med-bay, vendor, mag-lift, cleared room, system wipe, critical-HP border/badge, floor trail, and ticker
-- [ ] `engine/render_board.py` — `BOARD.md` (cache-busted `./assets/scene.svg?v=r{run}-t{turn}`, dynamic `shields.io` buttons, critical banner, log, leaderboard) and `HALL_OF_FAME.md`
+- [ ] Add `engine/render_svg.py`, `engine/render_board.py`, renderer tests
+  and `tests/preview_svgs.py`. Generate the gallery under `.edgerunners/`.
+- [ ] Exercise all roster entries, room variants, trail states, lift, wipe,
+  critical HP, long names, maximum displayed stats and empty leaderboards.
+- [ ] Compare repeated render bytes. Parse XML. Test escaped strings, invalid
+  control characters, blocked scripts and external resources, link encoding,
+  legal command versions and plain-text controls with badges unavailable.
+- [ ] Check the first frame, reduced motion, contrast and clipping on light
+  and dark backgrounds at 320, 768 and 860 pixels. Verify rendering leaves
+  inputs and files unchanged outside explicit output operations.
 
-**Exit gate:** Every SVG variant parses cleanly as valid XML with deterministic output and zero external URLs or `<script>` tags.
+**Exit gate.** The growing test suite passes and `python -m tests.preview_svgs`
+produces a reviewed local gallery. GitHub cache and animation behavior still
+need a live check.
 
----
+## Phase 3. CLI and Discord
 
-## Phase 3: Discord Module & CLI Entry Point
-**Goal:** Safe, testable orchestration interface matching GitHub Actions env vars.
+- [ ] Implement `engine/cli.py` and `engine/discord.py` with the [result
+  contract](./ARCHITECTURE.md#cli-and-feedback). Test every status, malformed
+  environment input, typed bypass, redaction and temporary output isolation.
+- [ ] With mocked network calls, cover all seven highlights, combined events,
+  missing secret, redirects, invalid URLs, 404, fractional and excessive 429
+  delays, timeouts, ambiguous sends, disabled mentions, link removal and limits.
+  Verify zero calls before confirmed publication or during recovery.
 
-- [ ] `engine/discord.py` — stdlib `urllib.request` highlights-only embed sender with `allowed_mentions: {"parse": []}`, markdown stripping, critical-HP flag, HTTP `429 Retry-After` single retry, non-fatal error handling
-- [ ] `engine/cli.py` — `init`, `play`, and `render` commands reading untrusted inputs strictly from env vars (`EDGERUNNERS_TITLE`, `EDGERUNNERS_ACTOR`, `EDGERUNNERS_ISSUE_NUMBER`, `EDGERUNNERS_BYPASS_COOLDOWN`, `GITHUB_REPOSITORY`, `DISCORD_WEBHOOK_URL`), outputting structured `result.json`
+**Exit gate.** Exercise init, play and render in a disposable directory.
+Validate the four runtime outputs and temporary result. Verify failure paths,
+no real requests and no writes to the source tree.
 
-**Exit gate:** CLI dry-run produces valid `state.json`, `assets/scene.svg`, `BOARD.md`, `HALL_OF_FAME.md`, and `result.json` without hitting Discord when webhook env is unset.
+## Phase 4. Workflow and recovery
 
----
+- [ ] Build the gameplay workflow `.github/workflows/play.yml` against the [admission
+  rules](./ARCHITECTURE.md#admission). Keep play disabled by default.
+  Audit both shell and JavaScript boundaries, SHA pins, scoped permissions,
+  actor/ref checks, step secrets, job concurrency and trusted paths.
+- [ ] In temporary local Git repositories, exercise first initialization,
+  competing creation, missing and damaged branches, failed pushes, conflicting
+  moves, ambiguous success, receipts outside the visible log and old reruns.
+  Reject extra files, symlinks and valid but stale projections before push.
+- [ ] Mock Issue operations, duplicate labels, 422 responses, partial feedback,
+  authorization failures, throttling, emergency pause and notification failure.
 
-## Phase 4: GitHub Actions Workflow
-**Goal:** Single hardened, zero-setup workflow on `main`.
+**Exit gate.** Static checks and local failure tests pass. Trace one accepted,
+rejected and interrupted move through the complete workflow. No live access
+or platform behavior is inferred from these tests.
 
-- [ ] `.github/workflows/play.yml`
-  - `issues: [opened]` filtered by `[run]` prefix, non-bot author, and non-PR
-  - `workflow_dispatch` with command selector + `bypass_cooldown` boolean
-  - `concurrency: { group: edgerunners-state, queue: max }`
-  - `permissions: { contents: write, issues: write }`
-  - Preinstalled Python 3.12+ (no `setup-python` step)
-  - Auto-bootstrap orphan `state` branch when `origin/state` is missing
-  - Commit/push strictly to `state` with `[skip ci]` and rebase-retry loop
-  - Label (`game-move` / `invalid-move`), comment with link to `BOARD.md`, and close Issue via `actions/github-script@v7`
-  - Env-only input passing (no shell `${{ github.event.* }}` interpolation)
+## Phase 5. Integrated verification
 
-**Exit gate:** Workflow passes static audit for injection, permissions, concurrency, secret hygiene, and bootstrap safety.
+- [ ] Run the entire suite and gallery again. Verify Python 3.11 compatibility
+  and record the tested runtime versions. Recheck balance with the same seeds.
+- [ ] Measure save, SVG and packed Git growth over at least 1,000 simulated
+  turns in a disposable repository. Inspect receipt lookup and restore time.
+- [ ] Rehearse recovery from a known-good revision without duplicating a
+  reward, restart or notification. Check all [operating procedures](./SETUP.md).
 
----
+**Exit gate.** Keep the commands, counts, measurements and unresolved live
+checks with the release review. No observed secrets or runtime files on `main`.
 
-## Phase 5: Verification & Visual QA
-**Goal:** Prove correctness, security, balance, and visual polish locally.
+## Phase 6. Eligibility and live pilot
 
-- [ ] `tests/test_engine.py` — full command/alias coverage, cooldown & pruning, `bypass_cooldown`, stale clicks, injection payloads in titles/usernames, non-null `scan`, mimic ambush, boss lock, ascend, wipe → Hall of Fame → `new_run`, highlight detection, Discord payload & `allowed_mentions` checks, XML validation across all SVG variants, CLI env-var tests, and 500-run Monte Carlo balance test
-- [ ] `tests/preview_svgs.py` — local HTML gallery displaying every enemy, boss, room, and critical-HP state side-by-side
-- [ ] Inspect rendered SVG gallery visually and fix any overlap, clipping, or contrast issues
+- [ ] Confirm GitHub permits the proposed turn workload and record the
+  decision. Get separate owner approval for publication and external changes.
+- [ ] Follow [setup](./SETUP.md). Verify effective permissions, permitted
+  actions, branch rules, pause, the chosen bootstrap path and disabled-by-default
+  bypass. Exercise both bootstrap paths locally without resetting a live campaign.
+- [ ] Verify private reporting, community rules and title-only moves with
+  the deployed Issue forms as a non-maintainer.
+- [ ] In a controlled pilot, test as a non-collaborator. Verify title-only
+  links, filtering, cooldowns, stale actions, concurrency, state commits,
+  label creation, comment repair, close and safe reruns.
+- [ ] Check actual board URLs and scene freshness after consecutive moves.
+  Test narrow screens, light/dark themes, desktop browsers including Firefox,
+  mobile, refresh, stale tabs, missing badges and disabled animation.
+- [ ] Measure p50/p95 queue, execution and end-to-end times and API use.
+  Verify play without Discord. If enabled, verify one authorized highlight,
+  redacted diagnostics and no alerts on ordinary or rejected moves.
 
-**Exit gate:** `python -m unittest discover -v` passes 100%, Monte Carlo falls inside Floor 3–6 target, and SVG gallery looks sharp.
+**Exit gate.** Open public play only after eligibility, an approved pilot,
+a working pause and recovery procedure, and recorded results. Leave gameplay
+disabled if any blocking check fails.
 
----
+## Deferred
 
-## Phase 6: Deployment & Live Smoke Test
-**Goal:** Push to GitHub and confirm live loop end-to-end.
-
-- [ ] Replace `OWNER` placeholder in `README.md` with real GitHub username
-- [ ] Rotate Discord webhook URL and save fresh URL in GitHub secret `DISCORD_WEBHOOK_URL`
-- [ ] Enable Actions read/write workflow permissions in repo settings
-- [ ] Push `main` and trigger first `workflow_dispatch` or `[run] attack` Issue
-- [ ] Verify `state` branch auto-bootstrap, `BOARD.md` SVG render, Issue label/comment/close, and Discord highlight embed
-
----
-
-## Post-V1 Backlog (Deferred)
-- Runner classes (`Netrunner`, `Solo`, `Medtech`)
-- Persistent cross-run cyber-relics
-- Zero-build GitHub Pages live client reading `state.json` directly
-- Batch-drain Issue processing (if burst traffic exceeds 100-run `queue: max`)
-- Weekly season resets or global raid bosses
+Classes, persistent relics, a Pages client, batch processing, season resets
+and raid bosses remain outside v1.

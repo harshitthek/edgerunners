@@ -1,44 +1,55 @@
 # edgerunners
 
-A 100% player-triggered, serverless cyberpunk tower RPG powered by GitHub Actions, Issues, and animated SVG.
+Climb a corporate megatower with one shared party. Each floor has five
+rooms, and the boss guards the lift.
 
-Players breach an original corporate megatower floor by floor. Every move is a GitHub Issue titled `[run] <command>`. GitHub Actions resolves the turn, updates a dedicated `state` branch, redraws the live animated neon SVG scene, comments the outcome on the Issue, closes it, and sends major milestones to Discord.
+**Phase 0.** The game is still in design. The [play board](https://github.com/harshitthek/edgerunners/blob/state/BOARD.md)
+will be available after deployment and initialization. Opening an Issue today
+will not start a game.
 
-> **Play live:** Open [`state/BOARD.md`](https://github.com/harshitthek/edgerunners/blob/state/BOARD.md) *(available once Phase 4 workflow runs — see [SETUP.md](./SETUP.md)).*
->
-> **Note:** `main` only stores source code and docs. Live game state (`state.json`, `assets/scene.svg`, `BOARD.md`, `HALL_OF_FAME.md`) lives on the auto-bootstrapped `state` branch so commit history stays clean and `BOARD.md` always serves fresh, cache-busted SVG art.
+## How to play after launch
 
----
+Open the board, pick a move and submit the prefilled GitHub Issue. Refresh
+the board after the reply. Everyone shares HP, gear, Stims and Creds. Each
+account gets one accepted move every five minutes. A rejected move costs
+nothing. A missed heavy attack still counts.
 
-## Quick Overview
+Type `[run] attack` or `[run] heavy` to hit the enemy alive when the move
+resolves, even if the fight has changed. Board links target the encounter
+you saw. Other moves require the board version, for example
+`[run] buy_stim r1-e4-t12`. Old links can expire.
 
-- **Theme:** Original cyberpunk megatower climb (floors ascend upward; 5 rooms per floor; boss on Room 5).
-- **Triggers:** 100% player-triggered via GitHub Issues (`[run] <cmd>`) — no cron jobs.
-- **Turn model:** Every valid Issue executes one immediate turn, queued FIFO with `concurrency: queue: max`.
-- **Cooldown:** 5 minutes (`300s`) per player.
-- **Dependencies:** None — pure Python 3 standard library on `ubuntu-latest`.
-- **Discord:** Highlights only (boss spawn/kill, level-up, mimic ambush, floor ascend, wipe, new run) via the `DISCORD_WEBHOOK_URL` secret.
-
-## Commands (`[run] <cmd>`)
-
-| Phase | Commands |
+| Where you are | Available moves |
 | --- | --- |
-| Combat | `attack`, `heavy`, `stim`, `disengage` (blocked on bosses) |
-| Data Cache | `jack_in`, `scan`, `stim`, `breach`, `vent` |
-| Augment Node | `sync`, `overclock`, `scan`, `breach`, `vent` |
-| Med-Bay | `patch`, `tune`, `scan`, `breach`, `vent` |
-| Vendor | `buy_stim`, `buy_weapon`, `buy_armor`, `stim`, `breach`, `vent` |
-| Boss Cleared | `ascend`, `stim` |
+| Normal enemy or mimic | `attack`, `heavy`, `stim`, `disengage` |
+| Boss | `attack`, `heavy`, `stim` |
+| Cleared or escaped fight | Take a route |
+| Data Cache | `jack_in`, `scan`, `stim` or take a route |
+| Augment Node | `sync`, `overclock`, `scan` or take a route |
+| Med-Bay | `patch`, `tune`, `scan` or take a route |
+| Vendor | `buy_stim`, `buy_weapon`, `buy_armor`, `stim` or take a route |
+| Mag-Lift | `ascend`, `stim` |
 | System Wipe | `new_run` |
 
-## Documentation
+From rooms 1 and 2, `breach` leads to combat and `vent` to a mystery room.
+From rooms 3 and 4, `breach` leads to the prep room and boss respectively.
+[Full rules and costs](./GAMEPLAY.md)
 
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — system flow, `state.json` schema, SVG contract, and security boundaries
-- [DECISIONS.md](./DECISIONS.md) — Architecture Decision Records (ADRs) explaining key trade-offs
-- [PHASES.md](./PHASES.md) — phased build plan with deliverables and exit criteria
-- [SETUP.md](./SETUP.md) — repository setup, Actions permissions, Discord secret, and troubleshooting
-- [AGENTS.md](./AGENTS.md) — conventions, invariants, and verification rules for contributors and AI agents
+Moves are public. Issues, account IDs, names and contributions can remain in
+Git history after a reset. Bursts can delay or drop requests. See [reporting
+and moderation](./SUPPORT.md) if a move stays open or you spot abuse.
 
-## Status
+## Project
 
-Currently in **Phase 0 (Documentation & Design)** — see [PHASES.md](./PHASES.md).
+The plan uses one player-triggered GitHub Actions workflow, a Python standard
+library engine, an orphan `state` branch and optional Discord highlights.
+There is no timer. [Deployment](./SETUP.md) depends on checking hosting
+eligibility before live play.
+
+[Architecture](./ARCHITECTURE.md) · [Save format](./STATE.md) ·
+[Decisions](./DECISIONS.md) · [Phases](./PHASES.md) · [Changelog](./CHANGELOG.md)
+
+[Contributing](./CONTRIBUTING.md) · [Testing](./docs/testing.md) ·
+[Support](./SUPPORT.md) · [Security](./SECURITY.md)
+
+[MIT](./LICENSE) © 2026 Harshit Sharma. [Artwork credits and third-party terms](./CREDITS.md).

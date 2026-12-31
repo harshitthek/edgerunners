@@ -1,6 +1,23 @@
 __pycache__/
 *.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+node_modules/
 .env
+.env.*
+!.env.example
+.DS_Store
+
+# Local simulations, dry runs and preview galleries.
+/.edgerunners/
 result.json
 preview_*.html
-.DS_Store
+
+# On main, guard against a misplaced runtime checkout or export.
+# The orphan state branch has its own empty index at bootstrap.
+/state.json
+/state.json.tmp*
+/BOARD.md
+/HALL_OF_FAME.md
+/assets/scene.svg

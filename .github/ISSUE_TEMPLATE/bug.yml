@@ -1,0 +1,27 @@
+name: Bug report
+description: Report an incorrect rule, broken link or unexpected move.
+title: "[bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Keep credentials and raw logs out of public reports. For vulnerabilities, follow SECURITY.md.
+  - type: input
+    id: reference
+    attributes:
+      label: Page or move Issue number and board version
+      description: Include the run, encounter and turn if available.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened instead?
+      description: Include the smallest steps needed to see the problem.
+    validations:
+      required: true

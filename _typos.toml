@@ -1,0 +1,2 @@
+[files]
+extend-exclude = ["uv.lock", "tools/quality/package-lock.json"]

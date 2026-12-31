@@ -1,0 +1,73 @@
+name: Source CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changelog:
+    name: Changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Check each commit and the full change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          # The public merge or push commit reaches the source history we need.
+          # Avoid fetching the unrelated orphan state branch and all tags.
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+            git fetch --no-tags --no-recurse-submodules --unshallow origin "$GITHUB_SHA"
+          fi
+          mode=--range
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            mode=--push
+          fi
+          checker="$RUNNER_TEMP/changelog.py"
+          if [[ "$BASE" == 665e281e2794f18df77cb65feab7a32ed2f55127 ]]; then
+            # The original documentation commit predates this check.
+            git show "$TIP:tools/changelog.py" > "$checker"
+          else
+            git show "$BASE:tools/changelog.py" > "$checker"
+          fi
+          python3 -IB "$checker" "$mode" "$BASE" "$TIP"
+
+  quality:
+    name: Source checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.5'
+          enable-cache: false
+      - name: Install locked development tools
+        run: |
+          npm ci --prefix tools/quality --ignore-scripts --no-audit --no-fund
+          python3 -IB tools/install_actionlint.py
+          uv sync --locked --no-build --no-python-downloads
+      - name: Run the same checks as contributors
+        run: uv run --locked --no-build --no-python-downloads python -B tools/check.py

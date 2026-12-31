@@ -1,143 +1,294 @@
 # Architecture
 
-`edgerunners` is a deterministic, event-driven state machine executed by GitHub Actions on each player Issue. No servers, databases, cron jobs, or third-party Python packages are used.
+Phase 0 specifies the system. The Python engine, play workflow and board have yet
+to be built. GitHub Actions remains the planned host. Check [eligibility](./SETUP.md#before-live-play)
+before running live turns. Local development and simulation require no GitHub access.
 
----
-
-## System Flow
+## Turn flow
 
 ```mermaid
 flowchart LR
-    U["Player on GitHub"] -->|"Clicks button on state/BOARD.md"| I["Pre-filled Issue: [run] <cmd>"]
-    I -->|"issues: opened (non-bot)"| W["play.yml (concurrency queue: max)"]
-    W -->|"Auto-bootstrap if missing"| B["state branch (orphan)"]
-    W --> E["Python Engine (stdlib, preinstalled Py3.12+)"]
-    E --> S["state.json (atomic write)"]
-    E --> V["assets/scene.svg (deterministic)"]
-    E --> M["BOARD.md & HALL_OF_FAME.md"]
-    S --> B
-    V --> B
-    M --> B
-    W -->|"Label, comment + link, close"| I
-    W -->|"Highlights only (via secret)"| D["Discord Webhook"]
-    B --> R["main/README.md (launcher card)"]
+    R["main README"] --> B["BOARD.md on state"]
+    B --> I["Player opens a prefilled Issue"]
+    I --> W["Guarded play job"]
+    W --> S["Read state at a known revision"]
+    S --> E["Validate and resolve one turn"]
+    E -->|accepted| P["Render and publish one state commit"]
+    E -->|rejected| F["Issue feedback"]
+    P --> B
+    P --> F
+    P -->|new highlights only| D["Optional Discord embed"]
 ```
 
-## Branch Separation
+[GAMEPLAY.md](./GAMEPLAY.md) owns command legality and balance.
+[STATE.md](./STATE.md) owns the save format. [SETUP.md](./SETUP.md) covers
+deployment, recovery and moderation. [DECISIONS.md](./DECISIONS.md) explains
+the trade-offs. [PHASES.md](./PHASES.md) records what still needs verification.
 
-| Branch | Purpose | Updated By |
-| --- | --- | --- |
-| `main` | Source code (`engine/`), tests (`tests/`), workflow (`.github/workflows/play.yml`), docs, static launcher `README.md` | Maintainers / PRs |
-| `state` | Orphan runtime branch holding `state.json`, `assets/scene.svg`, `BOARD.md`, `HALL_OF_FAME.md` | GitHub Actions (`[skip ci]`) |
+## Branches and modules
 
-If `origin/state` does not exist on the first workflow run, `play.yml` creates the orphan branch and initializes all four runtime files automatically.
-
-## Module Layout (Planned)
-
-```text
-edgerunners/
-├── .github/workflows/play.yml
-├── engine/
-│   ├── __init__.py
-│   ├── data.py          # original enemies, bosses, gear, room flavors, commands
-│   ├── game.py          # state machine, balance math, cooldown pruning, highlights
-│   ├── render_svg.py    # deterministic animated neon SVG renderer (860x470)
-│   ├── render_board.py  # BOARD.md & HALL_OF_FAME.md generator
-│   ├── discord.py       # stdlib highlights-only webhook embed sender
-│   └── cli.py           # init / play / render CLI entry point
-├── tests/
-│   ├── test_engine.py   # unit, security, XML, CLI, and 500-run Monte Carlo tests
-│   └── preview_svgs.py  # local HTML gallery for visual inspection of all SVG scenes
-├── README.md
-├── ARCHITECTURE.md
-├── DECISIONS.md
-├── PHASES.md
-├── SETUP.md
-└── AGENTS.md
-```
-
-## `state.json` Schema
-
-Single source of truth for the active run. Every rendered artifact (`assets/scene.svg`, `BOARD.md`, `HALL_OF_FAME.md`) is a pure projection of `state.json`.
-
-```text
-state.json
-├── version              int — schema version for future migrations
-├── run_id               int — monotonically increasing run counter
-├── turn                 int — monotonically increasing action counter within the run
-├── seed                 int — base run seed combined with turn/actor/cmd for PRNG
-├── repo                 str — OWNER/REPO, auto-populated from GITHUB_REPOSITORY
-├── status               "active" | "gameover"
-├── floor                int — current tower floor (1-indexed, ascending)
-├── room_index           int — 0..4 within current floor
-├── rooms_on_floor       int — 5
-├── rooms_cleared        int — cumulative cleared rooms this run
-├── room_trail           list[str] — 5-node map trail for SVG HUD
-├── cooldown_seconds     int — default 300 (5 minutes)
-├── updated_at           str — UTC timestamp ("YYYY-MM-DD HH:MM UTC")
-├── party
-│   ├── hp, max_hp
-│   ├── level, xp, xp_to_next
-│   ├── gold (Creds), atk, def, stims
-│   ├── weapon_tier, armor_tier
-│   ├── target_lock      bool — guaranteed crit bonus from scan
-│   └── kills, bosses_slain, streak
-├── room
-│   ├── type             "combat" | "boss" | "cache" | "node" | "medbay" | "vendor" | "lift"
-│   ├── title, desc
-│   ├── cleared, scanned
-│   ├── enemy            dict | null
-│   ├── cache_opened, node_used, med_used
-│   ├── vendor_stock     dict | null
-│   └── breach_hint, vent_hint
-├── log                  list[dict] — ring buffer capped at 12 entries
-├── cooldowns            dict[username, unix_ts] — pruned to entries < 600s old each turn
-├── heroes               dict[username, stats] — active run leaderboard (reset on new_run)
-└── hall_of_fame         list[dict] — archived runs (capped at 25 newest)
-```
-
-Writes go to a temporary file and atomically replace `state.json`.
-
-## Gameplay Rules
-
-### Floor Layout (5 Rooms per Floor)
-1. **Room 1:** Guaranteed security combat.
-2. **Rooms 2–3:** Choice between **Breach** (combat-heavy, higher XP/Creds) and **Vent** (mystery: Data Cache, Augment Node, Med-Bay, or Black-Market Vendor).
-3. **Room 4:** Guaranteed prep room (Med-Bay or Vendor).
-4. **Room 5:** Floor Boss. Defeating it converts the room into a **Mag-Lift** (`ascend`).
-
-### Original Cyber Roster
-- **Enemies:** Patrol Drone, Chrome-Punk, Sentry Turret, Net-Phantom, Riot Mech
-- **Ambush Twist (Floor 2+ Data Cache):** Black-ICE Mimic
-- **Bosses:** Ward-01 Enforcer (F1), Proxy Sovereign (F2), Overclocked Valkyrie (F3), Apex Core AI (F4+, cycles with tier suffixes)
-- **Weapons (8 tiers):** Taser Baton → Pulse Pistol → Monowire Blade → Rail Carbine → Plasma Katana → Arc Cannon → Ion Lance → Zero-Day Edge
-- **Rigs (8 tiers):** Street Jacket → Kevlar Vest → Subdermal Mesh → Riot Exo → Ghost Weave → Chrome Aegis → Titan Shell → Quantum Mantle
-
-### Pacing & Co-op Signals
-- Standard enemies tuned for **2–3 hits**; bosses for **4–6 hits**.
-- Target wipe curve verified via 500-run Monte Carlo simulation: average wipe on **Floor 3–6**.
-- `scan` never returns an empty outcome — always awards Creds, a Stim, Targeting Lock, or triggers a small trap.
-- Integrity below 25% triggers a pulsing crimson frame + `CRITICAL` badge on the SVG, warning banner on `BOARD.md`, and `CRITICAL INTEGRITY` label in highlight Discord embeds.
-
-## Animated SVG Contract (`assets/scene.svg`)
-
-- ViewBox: `860 x 470`, self-contained XML with no `<script>`, no external fonts, and no external `<image>` URLs (compatible with GitHub's Camo proxy).
-- Animations use inline CSS `@keyframes` (hover, bob, sway, pulse, scanline, rising spark/mote, critical-HP alert).
-- Output is deterministic (stable attribute order, no random element IDs) so git diffs remain small.
-- Every dynamic string passes through `html.escape(..., quote=True)`.
-- `BOARD.md` embeds `./assets/scene.svg?v=r{run_id}-t{turn}` to bust image cache immediately after every commit.
-
-## Security & Reliability Boundaries
-
-| Threat | Mitigation |
+| Location | Role |
 | --- | --- |
-| Workflow script injection | Pass `issue.title`, `user.login`, `issue.number`, and `DISCORD_WEBHOOK_URL` exclusively via `env:`; never interpolate `${{ github.event.* }}` into shell `run:` |
-| Malicious Issue body | Issue `body` is ignored completely by the engine and Discord sender |
-| Bot infinite loops | Workflow `if:` filters out `endsWith(user.login, '[bot]')`, PR events, and titles not starting with `[run]`; bot commits append `[skip ci]` |
-| Concurrent run drops | `concurrency: { group: edgerunners-state, queue: max }` queues up to 100 runs FIFO |
-| Push race | Push to `state` branch uses a `git pull --rebase` retry loop |
-| Command & username injection | Strict regex allowlist for commands; usernames restricted to `[A-Za-z0-9_-]` (max 39 chars); markdown control chars stripped from comments/tables |
-| Discord mention/link abuse | `allowed_mentions: {"parse": []}`; strip markdown links and backticks from embed strings; fire only when `changed == true` AND turn produced a highlight |
-| Discord rate limits / outage | Handle HTTP `429 Retry-After` with 1 short retry; log warnings and never fail the game turn |
-| Secret leakage | `DISCORD_WEBHOOK_URL` exists only in GitHub Actions Secrets, never in files, git, or logs |
-| State file bloat | `cooldowns{}` pruned to `< 600s` on every turn; `heroes{}` resets on `new_run`; `log[]` capped at 12; `hall_of_fame[]` capped at 25 |
+| `main` | Static launcher, docs, source, tests, read-only `ci.yml` and the planned gameplay workflow `play.yml` |
+| `tools/` | Development checks, local hooks and isolated Markdown dependencies |
+| Orphan `state` | Exactly `state.json`, `assets/scene.svg`, `BOARD.md` and `HALL_OF_FAME.md` |
+| `engine/data.py`, `engine/game.py` | Catalog, validation and transitions with injected clock and random draws |
+| `engine/render_svg.py`, `engine/render_board.py` | Pure projections of validated state using the trusted catalog |
+| `engine/cli.py`, `engine/discord.py` | Explicit local operations and a separate post-push sender |
+| `tests/` | Importable test package, simulations and SVG gallery generator |
+| `.edgerunners/` | Ignored local sandbox for explicit test outputs. Use runner temporary storage in CI. |
+
+Use typed Python 3.11+ and the standard library only for gameplay. Run the preinstalled
+`python3` on `ubuntu-latest` after checking its version. Record the image
+and interpreter in test reports. The [runner image](https://github.com/actions/runner-images)
+can change. Do not install packages or use `actions/setup-python` during play.
+
+## Source validation
+
+[Source CI](./.github/workflows/ci.yml) checks PRs to `main` and pushes to
+`main`. Its isolated changelog job checks every submitted commit and the
+combined change. Its quality job runs the [developer checks](./docs/testing.md).
+Both have only `contents: read`. No gameplay secrets, state checkout,
+publisher credentials, Issue actions or shared writer queue. Only superseded
+PR checks can be canceled. Keep these dependencies outside the game.
+
+## Admission
+
+Place `play.yml` on the default branch. Use the following event structure
+for Issues. Keep manual dispatch alongside it in the same workflow.
+
+```yaml
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [smoke, init]
+        default: smoke
+        required: true
+      command:
+        type: choice
+        options: [attack, heavy]
+        default: attack
+      bypass_cooldown:
+        type: boolean
+        default: false
+```
+
+- **Issues.** Check [deployment mode](./SETUP.md#repository-settings) and
+  evaluate the job condition before assigning a runner. Require
+  the Issues event, no pull request object, author type `User`, the guard
+  `!endsWith(github.event.issue.user.login, '[bot]')` and a `startsWith` check
+  for `[run]` followed by one ASCII space. Wrap an expression beginning with `!` in
+  `${{ }}`. Both functions ignore case. Opening a PR is a separate event.
+  Skip unrelated Issues without touching them. Edits and reopens never play.
+- **Dispatch.** Require the default branch ref, an allowlisted owner account
+  ID and the original actor on the first attempt. Disallow manual reruns that
+  mutate state. Use typed `inputs.bypass_cooldown` and accept only explicit
+  `true` in a smoke run. Smoke runs operate on a disposable copy with no push,
+  Issue operations or Discord. Init ignores the command, rejects bypass and
+  requires the bootstrap checks below. Public moves always enforce cooldowns.
+- **Permissions.** Keep the repository default read-only. Request
+  `contents: write` and `issues: write` only for the guarded publishing job.
+  Give smoke jobs only `contents: read`. Pin Checkout and a reviewed Node 24
+  release of GitHub Script (v9 is a candidate) to full commit SHAs.
+  Restrict credentials to their operations. Protect workflow changes on `main`.
+
+Apply `concurrency: { group: edgerunners-state, queue: max }` to every job
+that can publish. One writer runs with up to 100 pending. FIFO starts at
+group wait time. Issue number and creation time do not order delivery.
+Excess work can be canceled before it can reply. Never enable
+`cancel-in-progress: true`. The [queue rules](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)
+do not provide replay protection. No cron, scheduled repair or background turns.
+The `[skip ci]` marker only affects push and pull request workflows. The
+`opened` filter keeps label changes, comments and closures from triggering play.
+
+## Input boundary
+
+Read the opened title, login, author ID and type, Issue ID, number and creation
+time plus the trusted repository and workflow metadata. Never access the
+Issue body in application logic, forward it, or log the event. GitHub supplies
+a full event to the runner. Discard irrelevant response fields as well.
+
+Pass selected values exclusively via step-scoped `env`. No event or secret
+expressions inside shell `run` blocks or GitHub Script `script` inputs.
+Use quoted shell variables and `process.env` as data. Never evaluate input,
+echo raw titles into logs, write them into workflow command files or return
+full API responses. Validate IDs, positive Issue numbers, actor login and the
+[whole title](./GAMEPLAY.md#commands-and-stale-clicks) before use.
+
+Run only the trusted source checkout. Never execute or import from the runtime
+tree, follow its symlinks or let it select paths, refs, credentials or URLs.
+Verify the tree contains only the four regular files and intended directory.
+Use a fixed repository origin. Check deployment identity against the save.
+A repository transfer, rename or ID mismatch needs an explicit review.
+
+## Bootstrap
+
+Use a clean source checkout and a separate runtime worktree or repository with
+its own index. Explicitly query `refs/heads/state` on the remote. A shallow
+checkout's missing local branch proves nothing. With `git ls-remote --exit-code`
+only exit 2 for that exact ref indicates absence. Stop on authentication,
+transport or other failures. [Git reference lookup](https://git-scm.com/docs/git-ls-remote)
+
+Only arm bootstrap for a verified fresh deployment. With the setting armed,
+either the owner runs `init` while paused or a pilot tester submits the first
+unversioned `[run] attack`. In both cases the workflow creates a parentless
+root with all four files at turn 0. Require an empty runtime index, a
+configured bot author and a create-only push to the absent ref. On a creation
+race re-read the winning branch. Init never overwrites an existing branch.
+
+For the Issue path, continue through normal publication with the original
+event key. The root alone does not resolve the attack. If interrupted between
+commits, keep the root and reconcile the Issue against its own receipt.
+Disarm bootstrap after the attempt. Normal play never initializes a missing
+branch. Pause on branch loss and follow recovery.
+
+## Publishing a turn
+
+1. Read the remote tip and validate the save and source compatibility. Use
+   `repo_id/issue/issue_id` as the durable event key. A root receipt uses
+   `repo_id/init/GITHUB_RUN_ID` on either bootstrap path. The run attempt
+   number is diagnostic only.
+2. Check committed receipts **before** resolving an event. A match means
+   reconcile the Issue against that receipt without invoking play. If the
+   attempt is a rerun, allow reconciliation only. An unmatched rerun needs
+   manual review, never a fresh roll. Refuse to evaluate an old workflow
+   revision against a newer deployment after a schema or rule change.
+3. With a new event, capture the resolution time, validate and apply one
+   action. Supply independent uniform integer draws from 0–99 using OS
+   randomness only when needed. A uniform choice among 2, 4 or 5 entries
+   uses equal consecutive intervals in catalog order. Save consumed draws
+   in order. Replaying a test uses the same inputs and recorded draws.
+   No public future seed, Python `hash()` or wall clock in the transition.
+4. On rejection, report the reason and latest board without a state commit
+   or Discord call. Otherwise validate the next state. Write a temporary
+   file beside `state.json`, flush, close and atomically replace it. Render
+   all three projections from that same snapshot. Validate the complete
+   staged tree. Require exactly four regular, non-executable blobs at the
+   allowlisted paths. Parse the staged JSON and SVG and rebuild the three
+   projections from that JSON. Require byte equality with the staged blobs.
+   A stale board, failed validation or failed render stops publication.
+5. Commit only the four allowlisted paths with `[skip ci]` and a machine-readable
+   receipt in the commit message. Include the event key, trusted source SHA,
+   resolution timestamp, run, encounter, turn, canonical command, outcome
+   code, consumed draws and highlights. For the root use `init` as the operation. For accepted
+   moves include a bounded, engine-generated summary for comment repair.
+   Never include raw titles, bodies, credentials or user-supplied prose.
+   Push normally to `refs/heads/state` with the observed tip as parent.
+6. If the push result is ambiguous, fetch and check the candidate SHA and
+   receipt before retrying. On a genuine fast-forward race discard the
+   candidate and recompute against the winner, including intent, cooldowns
+   and stock. Reuse the same per-event draw stream from its start. Allow
+   at most three publication attempts. Stop on branch deletion, divergent
+   history, invalid state, denied access or exhausted retries. Never merge,
+   rebase or force-push generated state.
+7. After confirmed publication, reconcile the Issue. Only the original
+   successful publisher may attempt the optional Discord notification.
+   A delivery failure cannot invalidate a committed move.
+
+Use the `state` first-parent history as the durable receipt ledger, separate
+from the 12-line game log. Search exact receipt fields, never free-text
+substrings. Deepen shallow history until the receipt is found or its absence
+is established. For a new Issue, a verified contiguous history through a
+trusted resolution timestamp earlier than Issue creation by more than the
+known clock skew suffices if timestamps are monotonic. Otherwise search to
+the root. If coverage cannot be established, stop. Preserve receipts across
+restores and history maintenance. A single highest Issue number is unsafe with out-of-order
+delivery. A rerun of a rejected move has no commit and must never turn into
+an accepted action.
+
+## CLI and feedback
+
+`init`, `play` and `render` are separate CLI operations. Read event fields
+from `EDGERUNNERS_TITLE`, `EDGERUNNERS_ACTOR`, `EDGERUNNERS_ACTOR_ID`,
+`EDGERUNNERS_ISSUE_ID`, `EDGERUNNERS_ISSUE_NUMBER` and
+`EDGERUNNERS_ISSUE_CREATED_AT`. Parse `EDGERUNNERS_BYPASS_COOLDOWN` strictly
+as `true` or `false` after host authorization. Read repository identity from
+`GITHUB_REPOSITORY` and `GITHUB_REPOSITORY_ID`. Manual tests supply a trusted
+fixture for the selected command. Keep webhook credentials out of the engine.
+
+`render` returns bytes without changing the save or writing files. An explicit
+orchestrator writes projections only to the designated output directory.
+Dry runs use temporary copies without network calls. Keep `result.json` in
+temporary storage, never on either branch. Use one result envelope per invocation.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `initialized`, `accepted`, `rejected`, `rendered` or `error` |
+| `changed` | Boolean, true only for a proposed accepted move or initialization. Publication needs separate Git confirmation. |
+| `reason` | Fixed code, e.g. `ok`, `invalid_command`, `stale`, `cooldown`, `unavailable`, `invalid_state` or `io_error` |
+| `run_id`, `encounter_id`, `turn` | Resulting counters, null only if no validated save exists |
+| `summary`, `retry_after` | Safe plain text up to 160 characters and remaining cooldown seconds, otherwise zero seconds |
+| `highlights` | Ordered list of distinct allowlisted events, empty except on accepted moves |
+
+Exit zero for a handled result including rejection. Nonzero exit, a missing or
+malformed envelope, or `error` stops publication. A failed invocation may
+leave no result. Never reuse another invocation's output.
+
+Use `github.rest.issues` to look up and create missing `game-move` and
+`invalid-move` labels. Recheck a creation race and accept a 422 only after
+confirming the intended label exists. Add the appropriate label without
+replacing unrelated labels. Reconcile one bot-owned comment identified by the
+event key, then close the Issue. Include the outcome, cooldown remaining if
+applicable and latest board link. Verify existing effects before retrying.
+Treat infrastructure failures separately from player mistakes.
+[Label API](https://docs.github.com/en/rest/issues/labels) ·
+[GitHub Script](https://github.com/actions/github-script)
+
+## Board and SVG
+
+The board is a snapshot. Show the run, encounter, turn, UTC update time, room,
+party and enemy HP, resources, stock and prices, log and leaders in Markdown.
+Link back to the current branch board for refresh. Include the complete legal
+command list as text links even when every image fails.
+
+Use URL-encoded `issues/new?title=...` links built from the trusted repo.
+No body or label parameters. A player still submits the Issue. Keep command
+versions in those links, never in badge images. Optional static Shields badges
+need escaped underscores and dashes, alt text and an enclosing Markdown link.
+[Issue links](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue#creating-an-issue-from-a-url-query)
+· [Badge syntax](https://shields.io/badges)
+
+Embed `./assets/scene.svg?v=r{run_id}-t{turn}` as a cache hint. No instant
+freshness guarantee. Use `viewBox="0 0 860 470"`, an opaque backdrop, a legible
+static first frame, stable element IDs and attribute order. Allow the SVG XML
+namespace and local fragment references. Prohibit scripts, event handlers,
+external resource loads and external fonts. Remove XML-invalid characters,
+then apply `html.escape(..., quote=True)` to every dynamic SVG string.
+Escape Markdown separately, including pipes, brackets and control characters.
+
+Motion via inline CSS `@keyframes` is optional. Respect reduced motion. Below
+25% HP display a stationary `CRITICAL` badge and border plus a text warning.
+A pulse may accompany it. The wipe view takes priority. Verify light and dark
+themes, narrow screens, stale tabs and static rendering on GitHub.
+[GitHub image support](https://docs.github.com/en/repositories/working-with-files/using-files/working-with-non-code-files#viewing-images)
+· [Image caching](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-anonymized-urls)
+
+## Discord
+
+Send at most one combined embed for a newly committed accepted move with
+`changed == true` and at least one of `boss_spawn`, `boss_kill`,
+`mimic_ambush`, `level_up`, `floor_ascend`, `gameover` or `new_run`.
+Include `CRITICAL INTEGRITY` only when the resulting active state is critical.
+No sends for initialization, repairs, replays, ordinary turns or an absent secret.
+
+Use `urllib.request` with `DISCORD_WEBHOOK_URL` supplied only to the sender
+step from GitHub Secrets. Require HTTPS to the intended Discord webhook host
+and path. Reject redirects. Use `wait=true` and `allowed_mentions: {"parse": []}`.
+Build content from fixed templates, numbers and validated display names.
+Remove Markdown links, raw URIs, backticks and control characters from dynamic
+text. Construct any board URL independently from the trusted repository.
+Respect per-field limits and the 6,000-character combined embed ceiling.
+
+Bound the whole attempt to 10 seconds, with at most three seconds per request.
+On 429 use the server's `Retry-After` or fractional `retry_after` seconds.
+Retry once only if the full delay and request fit. Skip an invalid or excessive
+delay. On 404 disable the obsolete integration before further attempts.
+Never retry uncertain sends. Log only a fixed warning category and status.
+Never log a URL, response body, traceback containing credentials or request
+object. All webhook failures are non-fatal. [Webhook API](https://docs.discord.com/developers/resources/webhook#execute-webhook)
+· [Rate limits](https://docs.discord.com/developers/topics/rate-limits)
+· [Embed limits](https://docs.discord.com/developers/resources/message#embed-object-embed-limits)
