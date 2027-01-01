@@ -1,7 +1,8 @@
 # Architecture
 
-The engine, atomic saves, balance simulations and board rendering run
-offline. The CLI, Discord sender and gameplay workflow remain pending.
+The CLI runs the engine, atomic saves and board rendering offline.
+The separate Discord sender has mocked delivery tests. The gameplay
+workflow remains pending.
 GitHub Actions remains the planned host. Check
 [eligibility](./SETUP.md#before-live-play) before running live turns. Local
 development and simulation require no GitHub access.
@@ -38,7 +39,8 @@ the trade-offs. [PHASES.md](./PHASES.md) records what still needs verification.
 | `engine/persistence.py` | Explicit read-only loader and atomic save writer with symlink and non-regular file guards |
 | `engine/render_svg.py`, `engine/render_board.py` | Read-only SVG, board and Hall of Fame renderers |
 | `engine/scene_art.py`, `engine/scene_subjects.py` | Shared skyline, runner, opponents and room illustrations |
-| `engine/cli.py`, `engine/discord.py` | Planned explicit local operations and separate post-push sender (Phase 3) |
+| `engine/cli.py`, `engine/runtime.py` | Read selected inputs, resolve one move and stage a new four-file snapshot |
+| `engine/envelope.py`, `engine/discord.py` | Validate results and send highlights separately after confirmed publication |
 | `tests/` | [Game suites](./docs/testing.md), shared replays, independent command checks and [balance simulations](./docs/balance.md) |
 | `.edgerunners/` | Ignored local sandbox for explicit test outputs. Use runner temporary storage in CI. |
 
@@ -253,10 +255,13 @@ as `true` or `false` after host authorization. Read repository identity from
 `GITHUB_REPOSITORY` and `GITHUB_REPOSITORY_ID`. Manual tests supply a trusted
 fixture for the selected command. Keep webhook credentials out of the engine.
 
-`render` returns bytes without changing the save or writing files. An explicit
-orchestrator writes projections only to the designated output directory.
-Dry runs use temporary copies without network calls. Keep `result.json` in
-temporary storage, never on either branch. Use one result envelope per invocation.
+`engine.cli.render_snapshot(state)` returns the three projections as UTF-8
+bytes. The [render command](./docs/testing.md#offline-cli) computes them and
+returns just the result envelope. It leaves the input files untouched.
+Only `init` and accepted, non-smoke `play` proposals create an output tree.
+The CLI stages all four files together, checks the reloaded save and
+reproduces the projections byte for byte before renaming the directory.
+Keep `result.json` in temporary storage, never on either branch.
 
 | Field | Meaning |
 | --- | --- |
@@ -268,8 +273,14 @@ temporary storage, never on either branch. Use one result envelope per invocatio
 | `highlights` | Ordered list of distinct allowlisted events, empty except on accepted moves |
 
 Exit zero for a handled result including rejection. Nonzero exit, a missing or
-malformed envelope, or `error` stops publication. A failed invocation may
-leave no result. Never reuse another invocation's output.
+malformed envelope, or `error` stops publication. Wait for process exit before
+reading the result. A failed invocation may leave no result. Never reuse
+another invocation's output. Decode the original bytes with
+`engine.envelope.loads_result` so duplicate fields cannot override an
+earlier decision. Match the counters to the proposal. Use
+`validate_result` for objects the engine produced in memory.
+
+### Planned Issue feedback
 
 Use `github.rest.issues` to look up and create missing `game-move` and
 `invalid-move` labels. Recheck a creation race and accept a 422 only after
@@ -322,6 +333,14 @@ themes, narrow screens, stale tabs and static rendering on GitHub.
 
 ## Discord
 
+`engine.discord.send_highlights` is a separate call. The future publisher
+must confirm a fresh push, pass `published=True`, `recovery=False` and
+`smoke=False`, and supply the trusted repository name and ID. Only the host
+can establish publication. The sender checks the envelope, resulting save,
+last command and highlight combination before it reads a secret. Treat a
+timeout as an uncertain send. The caller stops waiting even if an in-flight
+request is still finishing. Run the sender once per short-lived process.
+
 Send at most one combined embed for a newly committed accepted move with
 `changed == true` and at least one of `boss_spawn`, `boss_kill`,
 `mimic_ambush`, `level_up`, `floor_ascend`, `gameover` or `new_run`.
@@ -339,7 +358,8 @@ Respect per-field limits and the 6,000-character combined embed ceiling.
 Bound the whole attempt to 10 seconds, with at most three seconds per request.
 On 429 use the server's `Retry-After` or fractional `retry_after` seconds.
 Retry once only if the full delay and request fit. Skip an invalid or excessive
-delay. On 404 disable the obsolete integration before further attempts.
+delay. A 404 disables the sender in that process. The owner must
+[remove the obsolete secret](./SETUP.md#optional-discord-integration) across jobs.
 Never retry uncertain sends. Log only a fixed warning category and status.
 Never log a URL, response body, traceback containing credentials or request
 object. All webhook failures are non-fatal. [Webhook API](https://docs.discord.com/developers/resources/webhook#execute-webhook)

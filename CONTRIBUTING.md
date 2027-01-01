@@ -2,8 +2,9 @@
 
 You can run the engine, balance simulations and [scene gallery](./docs/testing.md#scene-gallery)
 offline. Check that each board offers the same moves as the engine, report
-hard-to-read scenes or add regression tests. The CLI, Discord sender and
-gameplay workflow still need separate phase approval.
+hard-to-read scenes or [test the CLI](./docs/testing.md#offline-cli).
+Use mocked transports for Discord. The gameplay workflow still needs
+separate phase approval.
 
 Read the [project rules](./AGENTS.md), [architecture](./ARCHITECTURE.md),
 [decisions](./DECISIONS.md) and current [phase](./PHASES.md). Send player

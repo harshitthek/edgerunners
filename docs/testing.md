@@ -1,9 +1,8 @@
 # Testing edgerunners
 
-Run the offline engine and rendering tests with
+Run the engine, rendering, CLI and mocked notification tests with
 `python -B -m unittest discover -s tests -t . -v`. Print the simulation
-report with `python -B -m tests.balance`. The CLI, Discord sender and
-gameplay workflow remain pending.
+report with `python -B -m tests.balance`. The gameplay workflow remains pending.
 
 ## Developer setup
 
@@ -43,7 +42,7 @@ formatting fixes. Review any proposed reformat before applying it yourself.
 | Documentation | Every Markdown path in the inventory, including the hidden PR template. Relative inline links must match exact paths and simple unique headings. Review external links and the future board manually. |
 | Spelling | Typos checks source text, including SVG. It skips binary images, fonts and generated dependency lockfiles. |
 | Developer Python | Ruff lint and format check, mypy, then the tests under `tools/`. Empty and all-skipped suites fail. |
-| Game tests | Require a passing test in each of the nine game modules and a passing 1,500-run test. See [replay and phase evidence](#replay-and-phase-evidence). |
+| Game tests | Require a passing test in each of the 13 game modules and a passing 1,500-run test. See [replay and phase evidence](#replay-and-phase-evidence). |
 | Workflows | Run actionlint on every workflow. Review event inputs, permissions, SHA pins and script boundaries separately. |
 | Changelog | Check syntax locally. Check the staged change before committing and the range before submitting a PR. |
 
@@ -111,7 +110,7 @@ each other.
 
 Run the game suite independently of the tooling tests. Run
 `python -B -m unittest discover -s tests -t . -v` and run
-`tools/check.py` to confirm at least one passing test in each of the nine
+`tools/check.py` to confirm at least one passing test in each of the 13
 required game modules and that
 `tests.test_balance.FullBalanceProtocolTests.test_1500_distinct_runs_and_real_outcomes`
 passes. Run `python -B -m tests.balance` to print the offline balance report.
@@ -124,8 +123,9 @@ or censored runs and retain the failing seed and turn. Compare the
 simulation policies or replay fixtures. It covers the full draw range,
 queued moves, restart boundaries, numeric overflow and malformed saves.
 
-In Phase 3, reuse the same inputs
-for the CLI and mocked Discord assertions. Phase 4 scopes host admission
+The [delivery tests](../tests/test_delivery_contract.py) replay all five
+fixtures through the CLI, compare each save with the engine and check
+mocked delivery. Phase 4 covers host admission
 checks, durable Git receipts, disposable repositories for push races, stale
 projections and feedback recovery. Verify the chosen actionlint version
 understands `queue: max` then.
@@ -133,6 +133,70 @@ understands `queue: max` then.
 Keep simulation time separate from hosted queue, execution and end-to-end
 time. Record the revision, commands, OS, tools and remaining uncertainties.
 Use [the phase gates](../PHASES.md) for release evidence.
+
+## Offline CLI
+
+Run this example from the repository root with Python 3.11 or later.
+It uses a private temporary directory and synthetic Issue metadata.
+No GitHub account or webhook is needed.
+
+```python
+import tempfile
+from pathlib import Path
+
+from engine.cli import main
+
+env = {
+    "GITHUB_REPOSITORY": "example/edgerunners",
+    "GITHUB_REPOSITORY_ID": "400",
+    "EDGERUNNERS_TITLE": "[run] attack",
+    "EDGERUNNERS_ACTOR": "runner",
+    "EDGERUNNERS_ACTOR_ID": "14",
+    "EDGERUNNERS_ISSUE_ID": "23",
+    "EDGERUNNERS_ISSUE_NUMBER": "5",
+    "EDGERUNNERS_ISSUE_CREATED_AT": "2026-01-01T00:00:00Z",
+}
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve(strict=True)
+    start, after = str(root / "start"), str(root / "after")
+    for args in (
+        ["init", "--output", start],
+        ["play", "--runtime", start, "--output", after],
+        ["render", "--runtime", after],
+    ):
+        if main(args, env=env):
+            raise SystemExit(1)
+    print((Path(after) / "BOARD.md").read_text(encoding="utf-8"))
+```
+
+The first hit takes the party from 100 to 93 HP. The `start` directory
+keeps the opening turn. The example removes both snapshots on exit.
+
+For a shell invocation, set those environment variables and use
+`python -B -m engine.cli` followed by one command from the table.
+
+| Arguments | Effect |
+| --- | --- |
+| `init --output NEW` | Create a turn-zero proposal from repository identity. |
+| `play --runtime INPUT --output NEW` | Resolve one Issue. A rejection creates no proposal. |
+| `play --runtime INPUT --smoke` | Resolve a disposable move in memory. Only an authorized smoke fixture may set `EDGERUNNERS_BYPASS_COOLDOWN=true`. |
+| `render --runtime INPUT` | Compute projections without updating files or checking existing images for freshness. |
+
+Use private, existing parent directories outside the source checkout.
+Keep other writers out while the command runs. Input is either a bare
+`state.json` or the four runtime files, without Git metadata. The output
+directory must be absent. Use a fresh sibling path for each accepted turn.
+The CLI rejects links, Windows reparse points and overlapping paths.
+
+Each command prints one [JSON result](../ARCHITECTURE.md#cli-and-feedback).
+Append `--result PATH/result.json` for a fresh, exclusive file instead.
+Keep it separate from both trees. Wait for a zero exit code and validate
+the result before using any output. A handled rejection also exits zero.
+Smoke output never authorizes publication or delivery.
+
+Run the focused checks with
+`python -B -m unittest tests.test_cli tests.test_cli_contract tests.test_discord tests.test_delivery_contract -v`.
+The sender tests use dummy values, simulated clocks and mocked HTTP.
 
 ## Scene gallery
 
