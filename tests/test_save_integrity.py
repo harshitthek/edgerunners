@@ -151,6 +151,46 @@ class EncounterAndKillBoundsTests(unittest.TestCase):
         missing_mimic_kill["heroes"]["100"]["kills"] -= 1
         self._assert_invalid(missing_mimic_kill)
 
+    def test_completed_floor_cannot_clear_room_one_without_a_kill(self) -> None:
+        state, clock = _advance_to_floor2_room1()
+        for current in (state, _kill_current_enemy(state, clock)[0]):
+            with self.subTest(room=current["room"]):
+                self.assertEqual(validate_state(current), current)
+                missing_kill = _mutable(current)
+                missing_kill["rooms_cleared"] += 1
+                self._assert_invalid(missing_kill)
+
+    def test_previous_mimics_require_kills_only_for_cleared_rooms(self) -> None:
+        for escape in (False, True):
+            with self.subTest(escape=escape):
+                state, clock = _advance_to_floor2_room1()
+                state, clock = _kill_current_enemy(state, clock)
+                for _ in range(2):
+                    state = _step(state, "100", "alpha", _versioned(state, "vent"), clock + 1, [0])
+                    state = _step(state, "100", "alpha", _versioned(state, "jack_in"), clock + 2, [0])
+                    clock += 2
+                    if escape:
+                        clock += 1
+                        state = _step(state, "100", "alpha", _versioned(state, "disengage"), clock)
+                    else:
+                        state, clock = _kill_current_enemy(state, clock)
+
+                state = _step(state, "100", "alpha", _versioned(state, "breach"), clock + 1, [0])
+                state = _step(state, "100", "alpha", _versioned(state, "breach"), clock + 2)
+                clock += 2
+                while state["room"]["type"] == "boss":
+                    clock += 1
+                    state = _step(state, "100", "alpha", "[run] heavy", clock, [0])
+                state = _step(state, "100", "alpha", _versioned(state, "ascend"), clock + 1, [0])
+                self.assertEqual((state["floor"], state["encounter_id"]), (3, 15))
+                self.assertEqual(state["rooms_cleared"], 7 if escape else 9)
+                self.assertEqual(validate_state(state), state)
+
+                # Both room ones and both ambushes require either a kill or a skip.
+                missing_kill = _mutable(state)
+                missing_kill["rooms_cleared"] += 1
+                self._assert_invalid(missing_kill)
+
     def test_encounter_id_rejects_floor1_mimic_non_mimic_and_turn_bound(self) -> None:
         s = initial_state(REPO, REPO_ID, 1000, enemy_draw=0, cooldown_seconds=0)
         s = _step(s, "100", "alpha", _versioned(s, "disengage"), 1001)
@@ -328,6 +368,36 @@ class HallOfFameIntegrityTests(unittest.TestCase):
         with self.assertRaises(ValidationError) as ctx:
             validate_state(state, expected_repo=REPO, expected_repo_id=REPO_ID)
         self.assertEqual(ctx.exception.reason, "invalid_state")
+
+    def test_archived_clears_require_room_one_kills(self) -> None:
+        state = _make_run_with_two_completed_runs()
+        for floor in (1, 2, 3):
+            with self.subTest(floor=floor):
+                snapshot = _mutable(state)
+                entry = snapshot["hall_of_fame"][0]
+                entry["floor"] = floor
+                entry["bosses_slain"] = entry["kills"] = floor - 1
+                entry["leaders"][0]["kills"] = floor - 1
+                entry["leaders"][0]["damage"] = 100 * (floor - 1)
+                entry["rooms_cleared"] = 4 * (floor - 1) + 3
+                self.assertEqual(validate_state(snapshot), snapshot)
+                entry["rooms_cleared"] += 1
+                self._assert_invalid(snapshot)
+
+    def test_previous_run_cannot_end_after_retained_actions(self) -> None:
+        state = _make_run_with_two_completed_runs()
+        clock = state["updated_at"]
+        for at in (clock + 1, clock + 2):
+            state = _step(state, "100", "runner", "[run] heavy", at, [70])
+        wiped, _ = _wipe_current_run(state, clock + 2)
+        for current, previous in ((state, 0), (wiped, 1)):
+            with self.subTest(status=current["status"]):
+                snapshot = _mutable(current)
+                entry = snapshot["hall_of_fame"][previous]
+                entry["ended_at"] = current["log"][0]["at"]
+                self.assertEqual(validate_state(snapshot), snapshot)
+                entry["ended_at"] += 1
+                self._assert_invalid(snapshot)
 
     def test_archive_sequence_timestamps_and_leader_totals(self) -> None:
         state = _make_run_with_two_completed_runs()

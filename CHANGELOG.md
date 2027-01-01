@@ -4,7 +4,9 @@
 
 - **Added** Prepared offline turns with `init`, `play` and `render`. Added a separate Discord highlight sender and required CLI and mocked delivery tests.
 - **Added** Rendered offline boards, Hall of Fame archives and original SVG scenes. Added a 28-scene gallery and required rendering tests in source checks.
+- **Fixed** Checked gallery destinations before replacing files, clarified the background comparison and fixed tests under symlinked temporary directories.
 - **Added** Offline Phase 1 engine, explicit atomic saves, validation and replay tests, balance harness and required game-module enforcement in source checks.
+- **Fixed** Rejected saves with missing kills or overlapping runs and made replay tests catch missing moves.
 - **Added** Defined the shared tower, turn rules, save format and recovery procedure for the Phase 0 design.
 - **Added** Set up contributor checks for documentation, developer tools and per-commit changelog entries.
 - **Added** Enabled private security reports and documented where players can get help.

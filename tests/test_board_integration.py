@@ -242,7 +242,7 @@ class BoardIntegrationTests(unittest.TestCase):
 
     def test_gallery_refuses_redirected_parent_before_creating_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            parent = Path(tmp).absolute()
+            parent = Path(tmp).resolve(strict=True)
             original = os.lstat
 
             def redirect(path: Path) -> object:
@@ -251,23 +251,24 @@ class BoardIntegrationTests(unittest.TestCase):
                     return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=0x400)
                 return info
 
-            with patch("os.lstat", side_effect=redirect), self.assertRaises(ValueError):
+            with patch("os.lstat", side_effect=redirect), self.assertRaisesRegex(ValueError, "reparse"):
                 write_gallery(parent / "nested" / "gallery")
             self.assertFalse((parent / "nested").exists())
 
     def test_interrupted_gallery_replace_keeps_old_bytes_and_removes_temporary_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / next(iter(scenarios())) / "assets" / "scene.svg"
+            root = Path(tmp).resolve(strict=True)
+            target = root / next(iter(scenarios())) / "assets" / "scene.svg"
             target.parent.mkdir(parents=True)
             target.write_bytes(b"old")
             with patch("os.replace", side_effect=OSError("interrupted")), self.assertRaises(OSError):
-                write_gallery(Path(tmp))
+                write_gallery(root)
             self.assertEqual(target.read_bytes(), b"old")
             self.assertEqual(list(target.parent.iterdir()), [target])
 
     def test_every_preview_is_a_relocatable_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "demo"
+            root = Path(tmp).resolve(strict=True) / "demo"
             index = write_gallery(root)
             gallery = index.read_text(encoding="utf-8")
             expected = scenarios()
@@ -292,16 +293,17 @@ class BoardIntegrationTests(unittest.TestCase):
                 path = (root / urlsplit(url).path).resolve()
                 self.assertTrue(path.is_relative_to(root.resolve()) and path.is_file(), url)
 
-    def test_gallery_cannot_truncate_an_unrelated_hard_link(self) -> None:
+    def test_unsafe_index_stops_gallery_before_any_file_replacement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "gallery"
-            root.mkdir()
+            root = Path(tmp).resolve(strict=True) / "gallery"
+            board = root / next(iter(scenarios())) / "BOARD.md"
+            board.parent.mkdir(parents=True)
+            board.write_bytes(b"previous board")
             outside = root.parent / "other.html"
             outside.write_bytes(b"preserve")
             os.link(outside, root / "index.html")
-            try:
+            with self.assertRaisesRegex(ValueError, "multi-link"):
                 write_gallery(root)
-            except (OSError, ValueError):
-                pass
-            self.assertEqual(outside.read_bytes()[:8], b"preserve")
-            self.assertEqual(outside.stat().st_size, 8)
+            self.assertEqual(outside.read_bytes(), b"preserve")
+            self.assertEqual(board.read_bytes(), b"previous board")
+            self.assertFalse((board.parent / "assets" / "scene.svg").exists())

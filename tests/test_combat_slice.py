@@ -132,6 +132,7 @@ class FixtureReplayTests(unittest.TestCase):
         scenario = next((item for item in raw_fixture if item.get("name") == "first_drone"), None)
         self.assertIsNotNone(scenario)
         assert scenario is not None
+        self.assertEqual(len(scenario["moves"]), 4)
 
         generated = initial_state("example/edgerunners", "400", 1800000000)
         self.assertEqual(generated, scenario["initial"])

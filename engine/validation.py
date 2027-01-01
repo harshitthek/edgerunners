@@ -547,25 +547,26 @@ def _validate_kill_bounds(
         elif idx < room_index and room_trail[idx] == "cleared":
             max_current_non_boss_kills += 1
 
-    if floor >= 2:
-        past_skipped = sum(1 for idx in (1, 2) if idx < room_index and room_trail[idx] == "skipped")
-        current_escaped = (
-            1 if room_index in {1, 2} and room["type"] == "combat" and room["outcome"] == "escaped" else 0
-        )
-        current_skipped_mimic_slots = past_skipped + current_escaped
-        current_defeated_mimic_slot = (
-            1 if room_index in {1, 2} and room["type"] == "combat" and room["outcome"] == "defeated" else 0
-        )
-        excess_encounters = encounter_id - min_encounter
-        unattributed_mimics = excess_encounters - past_mimics_max
-        forced_past_room23_kills = max(
-            0, unattributed_mimics - current_skipped_mimic_slots - current_defeated_mimic_slot
-        )
-        min_current_non_boss_kills += forced_past_room23_kills
+    # A live mimic is already in min_encounter. An escape or a kill counted
+    # above can explain an ambush without requiring another kill.
+    accounted = sum(1 for idx in (1, 2) if room_trail[idx] == "skipped")
+    if room_index in {1, 2} and room["type"] == "combat" and room["outcome"] == "defeated":
+        accounted += 1
+    remaining_mimics = max(0, encounter_id - min_encounter - accounted)
+
+    # Prior floors can absorb ambushes in skipped rooms. Each has at most
+    # four clears without a non-boss kill (rooms 2-4 and the boss), and
+    # each ambush removes one peaceful option. Any remaining mimic was
+    # cleared on this floor, where skips have already been counted.
+    past_mimics = min(past_mimics_max, remaining_mimics)
+    max_past_without_kill = 4 * (floor - 1) - past_mimics
+    min_past_non_boss_kills = max(0, prev_floors_cleared - max_past_without_kill)
+    min_current_non_boss_kills += remaining_mimics - past_mimics
 
     non_boss_kills = party["kills"] - party["bosses_slain"]
+    min_non_boss_kills = min_past_non_boss_kills + min_current_non_boss_kills
     max_non_boss_kills = max_past_non_boss_kills + max_current_non_boss_kills
-    if not min_current_non_boss_kills <= non_boss_kills <= max_non_boss_kills:
+    if not min_non_boss_kills <= non_boss_kills <= max_non_boss_kills:
         raise ValidationError("invalid_state", "party.kills does not fit cleared rooms and combat slots.")
 
 
@@ -861,9 +862,12 @@ def _validate_hall_of_fame(
         max_cleared = ROOMS_ON_FLOOR * (entry_floor - 1) + 4
         if not min_cleared <= entry_cleared <= max_cleared:
             raise ValidationError("invalid_state", f"{context}.rooms_cleared is out of range for floor.")
+        # The final floor ends before the boss clear, leaving only rooms
+        # 2-4 as possible peaceful clears.
+        min_non_boss_kills = max(0, entry_cleared - 4 * (entry_floor - 1) - 3)
         extra_forced_room4 = 1 if entry_cleared > ROOMS_ON_FLOOR * (entry_floor - 1) + 2 else 0
         max_non_boss_kills = entry_cleared - 2 * (entry_floor - 1) - extra_forced_room4
-        if entry_bosses > entry_kills or entry_kills - entry_bosses > max_non_boss_kills:
+        if not min_non_boss_kills <= entry_kills - entry_bosses <= max_non_boss_kills:
             raise ValidationError("invalid_state", f"{context} counters are inconsistent.")
         ended_at = _require_int(obj["ended_at"], 0, max_ended_at, f"{context}.ended_at")
         max_ended_at = ended_at
@@ -965,6 +969,9 @@ def validate_state(
         updated_at=updated_at,
         heroes=heroes,
     )
+    previous = 1 if status == "gameover" else 0
+    if log and len(hall_of_fame) > previous and hall_of_fame[previous]["ended_at"] > log[0]["at"]:
+        raise ValidationError("invalid_state", "Previous run ended after the current run's first log entry.")
     return {
         "version": version,
         "repo": repo,

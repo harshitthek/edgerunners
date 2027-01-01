@@ -720,7 +720,7 @@ def _ensure_safe_tree(root: Path, *segments: str) -> Path:
     return current
 
 
-def _write_atomic_bytes(path: Path, data: bytes) -> None:
+def _check_output_file(path: Path) -> None:
     if not _check_existing_dir(path.parent):
         raise ValueError(f"Gallery parent directory missing: {path.parent}")
     try:
@@ -735,6 +735,9 @@ def _write_atomic_bytes(path: Path, data: bytes) -> None:
         if info.st_nlink != 1:
             raise ValueError(f"Refusing multi-link file output: {path}")
 
+
+def _write_atomic_bytes(path: Path, data: bytes) -> None:
+    _check_output_file(path)
     temp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -947,7 +950,7 @@ def _build_gallery_html(available: dict[str, tuple[int, str]]) -> str:
         The sample boards use a placeholder repository. No live moves are processed.</p>
       <div class="controls">
         <label class="toggle-btn" for="theme-toggle">Light / dark backdrop</label>
-        <label class="toggle-btn" for="compare-toggle">Compare phone sizes</label>
+        <label class="toggle-btn" for="compare-toggle">Compare light and dark backgrounds</label>
       </div>
       <nav class="jump" aria-label="Scenario groups">
 {nav_links}
@@ -975,6 +978,7 @@ def write_gallery(output_dir: Path | None = None) -> Path:
         raise ValueError(f"Scenario count exceeds limit of {MAX_SCENARIOS}.")
 
     previews: dict[str, tuple[int, str]] = {}
+    outputs: dict[Path, bytes] = {}
     for slug, state in data.items():
         if _SAFE_SLUG_RE.fullmatch(slug) is None:
             raise ValueError(f"Unsafe scenario slug: {slug}")
@@ -983,16 +987,22 @@ def write_gallery(output_dir: Path | None = None) -> Path:
         svg_bytes = render_svg(state).encode("utf-8")
         board_bytes = render_board(state).encode("utf-8")
         hall_bytes = render_hall_of_fame(state).encode("utf-8")
-        _write_atomic_bytes(assets_dir / "scene.svg", svg_bytes)
-        _write_atomic_bytes(scenario_dir / "BOARD.md", board_bytes)
-        _write_atomic_bytes(scenario_dir / "HALL_OF_FAME.md", hall_bytes)
+        outputs[assets_dir / "scene.svg"] = svg_bytes
+        outputs[scenario_dir / "BOARD.md"] = board_bytes
+        outputs[scenario_dir / "HALL_OF_FAME.md"] = hall_bytes
         description = ET.fromstring(svg_bytes).findtext("{http://www.w3.org/2000/svg}desc")
         if not description:
             raise ValueError(f"Missing scene description for {slug}")
         previews[slug] = len(svg_bytes), description
 
     index_path = gallery_root / "index.html"
-    _write_atomic_bytes(index_path, _build_gallery_html(previews).encode("utf-8"))
+    outputs[index_path] = _build_gallery_html(previews).encode("utf-8")
+    # Reject an unsafe destination anywhere in the gallery before replacing
+    # the first file. Recheck each destination at write time and publish the index last.
+    for path in outputs:
+        _check_output_file(path)
+    for path, content in outputs.items():
+        _write_atomic_bytes(path, content)
     return index_path
 
 
