@@ -1,0 +1,137 @@
+name: Play
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Operation
+        type: choice
+        options: [smoke, init]
+        default: smoke
+        required: true
+      command:
+        description: Disposable smoke move
+        type: choice
+        options: [attack, heavy]
+        default: attack
+      bypass_cooldown:
+        description: Skip cooldown in the disposable smoke run
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.mode == 'smoke' &&
+      github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' &&
+      github.repository_owner_id == vars.EDGERUNNERS_OWNER_ID &&
+      github.actor_id == vars.EDGERUNNERS_OWNER_ID &&
+      github.actor == github.triggering_actor && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Python and resolve one disposable move
+        env:
+          EDGERUNNERS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EDGERUNNERS_OWNER_ID: ${{ vars.EDGERUNNERS_OWNER_ID }}
+          EDGERUNNERS_MODE: ${{ vars.EDGERUNNERS_MODE }}
+          EDGERUNNERS_BOOTSTRAP: ${{ vars.EDGERUNNERS_BOOTSTRAP }}
+          EDGERUNNERS_OPERATION: ${{ inputs.mode }}
+          EDGERUNNERS_COMMAND: ${{ inputs.command }}
+          EDGERUNNERS_BYPASS_COOLDOWN: ${{ toJSON(inputs.bypass_cooldown) }}
+        run: |
+          python3 -IB -c 'import sys; print(sys.version); sys.exit(sys.version_info < (3, 11))'
+          python3 -B -m engine.host smoke
+
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' &&
+      github.repository_owner_id == vars.EDGERUNNERS_OWNER_ID && (
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'init' &&
+         github.actor_id == vars.EDGERUNNERS_OWNER_ID && github.actor == github.triggering_actor &&
+         github.run_attempt == '1' && !inputs.bypass_cooldown &&
+         vars.EDGERUNNERS_MODE == 'paused' && vars.EDGERUNNERS_BOOTSTRAP == 'true') ||
+        (github.event_name == 'issues' && github.event.action == 'opened' &&
+         !github.event.issue.pull_request && github.event.issue.user.type == 'User' &&
+         !endsWith(github.event.issue.user.login, '[bot]') &&
+         github.event.issue.user.login == github.actor &&
+         format('{0}', github.event.issue.user.id) == github.actor_id &&
+         startsWith(github.event.issue.title, '[run] ') && (
+           (vars.EDGERUNNERS_MODE == 'public' && vars.EDGERUNNERS_BOOTSTRAP == 'false') ||
+           (vars.EDGERUNNERS_MODE == 'pilot' &&
+            contains(format(',{0},', vars.EDGERUNNERS_PILOT_IDS), format(',{0},', github.actor_id)))
+         ))
+      )
+    concurrency:
+      group: edgerunners-state
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify preinstalled Python
+        run: python3 -IB -c 'import sys; print(sys.version); sys.exit(sys.version_info < (3, 11))'
+      - name: Validate, resolve and publish
+        id: turn
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDGERUNNERS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EDGERUNNERS_OWNER_ID: ${{ vars.EDGERUNNERS_OWNER_ID }}
+          EDGERUNNERS_MODE: ${{ vars.EDGERUNNERS_MODE }}
+          EDGERUNNERS_PILOT_IDS: ${{ vars.EDGERUNNERS_PILOT_IDS }}
+          EDGERUNNERS_BOOTSTRAP: ${{ vars.EDGERUNNERS_BOOTSTRAP }}
+          EDGERUNNERS_OPERATION: ${{ inputs.mode }}
+          EDGERUNNERS_BYPASS_COOLDOWN: ${{ toJSON(inputs.bypass_cooldown || false) }}
+          EDGERUNNERS_ACTION: ${{ github.event.action }}
+          EDGERUNNERS_IS_PR: ${{ toJSON(github.event.issue.pull_request != null) }}
+          EDGERUNNERS_ACTOR: ${{ github.event.issue.user.login }}
+          EDGERUNNERS_ACTOR_TYPE: ${{ github.event.issue.user.type }}
+          EDGERUNNERS_ACTOR_ID: ${{ github.event.issue.user.id }}
+          EDGERUNNERS_ISSUE_ID: ${{ github.event.issue.id }}
+          EDGERUNNERS_ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EDGERUNNERS_ISSUE_CREATED_AT: ${{ github.event.issue.created_at }}
+        with:
+          script: |
+            // Avoid displaying the title in the runner's step configuration.
+            const run = require("./.github/scripts/publish.cjs");
+            if (!run(context.payload.issue?.title, process.env)) {
+              core.setFailed("Turn stopped. Check controls and state history.");
+            }
+      - name: Reconcile Issue feedback
+        if: steps.turn.outputs.feedback == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EDGERUNNERS_ISSUE_ID: ${{ github.event.issue.id }}
+          EDGERUNNERS_ISSUE_NUMBER: ${{ github.event.issue.number }}
+        with:
+          retries: 0
+          script: |
+            try {
+              const file = process.env.RUNNER_TEMP + "/edgerunners/result.json";
+              const result = JSON.parse(require("node:fs").readFileSync(file, "utf8"));
+              await require("./.github/scripts/feedback.cjs")(github, process.env, result);
+            } catch {
+              core.setFailed("Issue feedback incomplete. Check the receipt before retrying.");
+            }
+      - name: Send optional highlights
+        if: >-
+          ${{ !cancelled() && steps.turn.outcome == 'success' && steps.turn.outputs.notify == 'true' }}
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 -B -m engine.host notify

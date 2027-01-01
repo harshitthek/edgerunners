@@ -142,3 +142,17 @@ and compare every submitted commit to its first parent in CI. Checking
 only the PR tip would hide missing notes in earlier commits. Keep the
 existing four-file limit on `state`, where receipts describe each move.
 See [contributor instructions](./CONTRIBUTING.md) for merges and releases.
+
+## ADR-019 — Reject a changed parent during Git push
+
+A normal push can recreate a branch deleted after the publisher read its
+tip. Install a trusted pre-push hook in each disposable bare repository.
+Match the old ID advertised during push to the candidate's parent.
+Require an absent ref for bootstrap. Keep normal fast-forward checks and
+recompute after a competing update. Store the workflow run ID in each
+receipt so concurrent deliveries of the same event can distinguish their
+candidates even when they resolve in the same second.
+
+The [publisher](./engine/publication.py) checks the full receipt chain.
+Measure the cost during Phase 5 before considering a shorter lookup.
+Never discard receipts to reduce fetch time.

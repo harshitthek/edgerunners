@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Added** Gated Issue turns and owner smoke runs. Checked state history before publishing, repaired interrupted Issue feedback from receipts and limited Discord alerts to new highlights. Live play remains disabled.
 - **Fixed** Resolved temporary directory aliases in CLI tests and the offline example. Isolated the mocked Discord redirect test from system certificate loading.
 - **Added** Prepared offline turns with `init`, `play` and `render`. Added a separate Discord highlight sender and required CLI and mocked delivery tests.
 - **Added** Rendered offline boards, Hall of Fame archives and original SVG scenes. Added a 28-scene gallery and required rendering tests in source checks.

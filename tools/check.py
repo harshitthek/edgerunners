@@ -31,6 +31,9 @@ REQUIRED_GAME_MODULES = (
     "tests.test_cli_contract",
     "tests.test_discord",
     "tests.test_delivery_contract",
+    "tests.test_host",
+    "tests.test_publication",
+    "tests.test_publication_contract",
     "tests.test_balance",
 )
 REQUIRED_GAME_TESTS = (
@@ -149,6 +152,31 @@ def command(*args: str) -> None:
     subprocess.run(args, check=True)
 
 
+def check_play_workflow(text: str) -> None:
+    """Validate the one concurrency key that actionlint 1.7.12 does not recognize."""
+    stanza = "\n    concurrency:\n      group: edgerunners-state\n      queue: max\n"
+    if (
+        stanza not in text
+        or text.count("concurrency:") != 1
+        or text.count("queue:") != 1
+        or "cancel-in-progress" in text
+    ):
+        raise ValueError("play.yml must queue writers in edgerunners-state with queue: max.")
+
+
+def feedback_checks() -> None:
+    result = subprocess.run(
+        ["node", "--test", "--test-reporter=tap", "tests/feedback.test.cjs"],
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+    )
+    print(result.stdout, flush=True)
+    result.check_returncode()
+    passed = re.search(r"^# pass ([0-9]+)$", result.stdout, flags=re.MULTILINE)
+    if not passed or int(passed[1]) < 8:
+        raise ValueError("Missing passing Issue feedback tests.")
+
+
 def main() -> int:
     names = files()
     docs = [f":{name}" for name in names if name.lower().endswith((".md", ".markdown"))]
@@ -173,9 +201,16 @@ def main() -> int:
             failed.append(label)
 
     def workflow_checks() -> None:
-        if ".github/workflows/ci.yml" not in workflows or not actionlint:
-            raise ValueError("Missing ci.yml or actionlint. See docs/testing.md.")
-        command(actionlint, *[f"./{name}" for name in workflows])
+        play = ".github/workflows/play.yml"
+        if set(workflows) != {".github/workflows/ci.yml", play} or not actionlint:
+            raise ValueError("Expected ci.yml, play.yml and actionlint. See docs/testing.md.")
+        command(actionlint, "./.github/workflows/ci.yml")
+        check_play_workflow(Path(play).read_text(encoding="utf-8"))
+        diagnostic = (
+            r'^unexpected key "queue" for "concurrency" section\. '
+            r'expected one of "cancel-in-progress", "group"$'
+        )
+        command(actionlint, "-ignore", diagnostic, "./" + play)
 
     check("Source files and links", lambda: source_checks(names))
     check("Git whitespace", lambda: command("git", "diff", "--check", "HEAD"))
@@ -183,6 +218,10 @@ def main() -> int:
     check("Markdown", lambda: command("node", MARKDOWN, "--no-modules", *docs))
     check("Spelling", lambda: command("typos", "--config", "_typos.toml", "--", *spelling))
     check("Workflows", workflow_checks)
+    if "tests/feedback.test.cjs" in names:
+        check("Issue feedback", feedback_checks)
+    else:
+        failed.append("Missing tests/feedback.test.cjs")
     check("Ruff", lambda: command("ruff", "check", "--", *python))
     check("Formatting", lambda: command("ruff", "format", "--check", "--", *python))
     check("Types", lambda: command("mypy", "--", *python))

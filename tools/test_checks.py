@@ -32,6 +32,32 @@ def _case(
     return synthetic(method)
 
 
+class WorkflowTests(unittest.TestCase):
+    def test_only_the_exact_writer_queue_is_allowed(self) -> None:
+        valid = "\n    concurrency:\n      group: edgerunners-state\n      queue: max\n"
+        check.check_play_workflow(valid)
+        for broken in (
+            "",
+            valid.replace("max", "true"),
+            valid.replace("state", "other"),
+            valid + "      queue: max\n",
+            valid + "      cancel-in-progress: true\n",
+            valid * 2,
+        ):
+            with self.subTest(text=broken), self.assertRaises(ValueError):
+                check.check_play_workflow(broken)
+
+    def test_incomplete_feedback_suite_fails(self) -> None:
+        for report in ("", "# pass 0\n", "# pass 1\n", "# pass 3\n"):
+            with (
+                patch.object(check.subprocess, "run") as run,
+                redirect_stdout(io.StringIO()),
+                self.assertRaises(ValueError),
+            ):
+                run.return_value.stdout = report
+                check.feedback_checks()
+
+
 class ChangelogTests(unittest.TestCase):
     def test_first_change_and_next_change(self) -> None:
         changelog.check_change("", HEADER + FIRST)

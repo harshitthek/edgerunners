@@ -219,7 +219,8 @@ def _parse_created_at(raw: object, resolution_now: int) -> int:
     return timestamp
 
 
-def _read_event_env(env: Mapping[str, str], resolution_now: int) -> _EventEnv:
+def read_event_env(env: Mapping[str, str], resolution_now: int) -> _EventEnv:
+    """Validate event metadata before bootstrap and before resolving an offline turn."""
     title = env.get("EDGERUNNERS_TITLE")
     if not isinstance(title, str):
         raise ValidationError("invalid_env", _FIXED_ERRORS["invalid_env"])
@@ -275,7 +276,7 @@ def _resolve(
         ), state
 
     assert source is not None
-    metadata = _read_event_env(env, at)
+    metadata = read_event_env(env, at)
     state = read_runtime(source, base.repo, base.repo_id)
     if state["cooldown_seconds"] != DEFAULT_COOLDOWN_SECONDS:
         return _error_result(

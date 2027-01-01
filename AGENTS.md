@@ -37,7 +37,7 @@ current phase. Obtain the owner's approval before starting implementation.
    nothing from `state`. Never commit `result.json`. Use `.edgerunners/` for
    explicit local outputs.
 2. Keep `.github/workflows/ci.yml` read-only for source changes. Only the
-   planned `.github/workflows/play.yml` may process moves. No `schedule`,
+   guarded `.github/workflows/play.yml` may process moves. No `schedule`,
    `tick.yml` or background turns. Keep gameplay disabled until the owner
    confirms hosting eligibility and approves live testing.
 3. All writers share `concurrency: { group: edgerunners-state, queue: max }`.
