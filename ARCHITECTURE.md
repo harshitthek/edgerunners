@@ -1,8 +1,8 @@
 # Architecture
 
 The CLI runs the engine, atomic saves and board rendering offline.
-The separate Discord sender has mocked delivery tests. The gameplay
-workflow remains pending.
+The separate Discord sender has mocked delivery tests.
+The [play workflow](./.github/workflows/play.yml) defaults to disabled.
 GitHub Actions remains the planned host. Check
 [eligibility](./SETUP.md#before-live-play) before running live turns. Local
 development and simulation require no GitHub access.
@@ -32,7 +32,7 @@ the trade-offs. [PHASES.md](./PHASES.md) records what still needs verification.
 
 | Location | Role |
 | --- | --- |
-| `main` | Static launcher, docs, source, tests, read-only `ci.yml` and the planned gameplay workflow `play.yml` |
+| `main` | Static launcher, docs, source, tests, read-only `ci.yml` and guarded `play.yml` |
 | `tools/` | Development checks, local hooks and isolated Markdown dependencies |
 | Orphan `state` | Exactly `state.json`, `assets/scene.svg`, `BOARD.md` and `HALL_OF_FAME.md` |
 | `engine/data.py`, `engine/validation.py`, `engine/actions.py`, `engine/game.py` | Catalog, strict validation, action helpers and transitions with injected clock and random draws |
@@ -41,6 +41,8 @@ the trade-offs. [PHASES.md](./PHASES.md) records what still needs verification.
 | `engine/scene_art.py`, `engine/scene_subjects.py` | Shared skyline, runner, opponents and room illustrations |
 | `engine/cli.py`, `engine/runtime.py` | Read selected inputs, resolve one move and stage a new four-file snapshot |
 | `engine/envelope.py`, `engine/discord.py` | Validate results and send highlights separately after confirmed publication |
+| `engine/host.py`, `.github/scripts/feedback.cjs` | Check admission, pass fixed outcome flags between steps and reconcile the Issue |
+| `engine/publication.py`, `engine/ledger.py`, `engine/state_git.py` | Stage CLI proposals, verify receipts and publish to an isolated Git repository |
 | `tests/` | [Game suites](./docs/testing.md), shared replays, independent command checks and [balance simulations](./docs/balance.md) |
 | `.edgerunners/` | Ignored local sandbox for explicit test outputs. Use runner temporary storage in CI. |
 
@@ -93,11 +95,8 @@ PR checks can be canceled. Keep these dependencies outside the game.
 
 ## Admission
 
-Planned for Phase 4. None of the workflow, admission or receipt logic below
-is implemented locally yet.
-
-Place `play.yml` on the default branch. Use the following event structure
-for Issues. Keep manual dispatch alongside it in the same workflow.
+The default branch must be `main`. Missing deployment controls deny play.
+The workflow listens for the following events.
 
 ```yaml
 on:
@@ -135,7 +134,7 @@ on:
 - **Permissions.** Keep the repository default read-only. Request
   `contents: write` and `issues: write` only for the guarded publishing job.
   Give smoke jobs only `contents: read`. Pin Checkout and a reviewed Node 24
-  release of GitHub Script (v9 is a candidate) to full commit SHAs.
+  release of GitHub Script (v9) to full commit SHAs.
   Restrict credentials to their operations. Protect workflow changes on `main`.
 
 Apply `concurrency: { group: edgerunners-state, queue: max }` to every job
@@ -154,7 +153,9 @@ time plus the trusted repository and workflow metadata. Never access the
 Issue body in application logic, forward it, or log the event. GitHub supplies
 a full event to the runner. Discard irrelevant response fields as well.
 
-Pass selected values exclusively via step-scoped `env`. No event or secret
+Pass selected values exclusively via step-scoped `env`. The publisher passes
+the title in the Python child process environment within the step. This
+keeps it out of the runner's displayed environment block. No event or secret
 expressions inside shell `run` blocks or GitHub Script `script` inputs.
 Use quoted shell variables and `process.env` as data. Never evaluate input,
 echo raw titles into logs, write them into workflow command files or return
@@ -190,8 +191,8 @@ branch. Pause on branch loss and follow recovery.
 
 ## Publishing a turn
 
-Planned for Phase 4. Host receipt checks, Git commits and Issue
-reconciliation are not implemented locally yet.
+The local publisher uses a disposable bare repository, stages the CLI
+output with Git plumbing and never checks out a file from `state`.
 
 1. Read the remote tip and validate the save and source compatibility. Use
    `repo_id/issue/issue_id` as the durable event key. A root receipt uses
@@ -217,12 +218,16 @@ reconciliation are not implemented locally yet.
    projections from that JSON. Require byte equality with the staged blobs.
    A stale board, failed validation or failed render stops publication.
 5. Commit only the four allowlisted paths with `[skip ci]` and a machine-readable
-   receipt in the commit message. Include the event key, trusted source SHA,
+   receipt in the commit message. Include the event key, workflow run ID, trusted source SHA,
    resolution timestamp, run, encounter, turn, canonical command, outcome
    code, consumed draws and highlights. For the root use `init` as the operation. For accepted
    moves include a bounded, engine-generated summary for comment repair.
    Never include raw titles, bodies, credentials or user-supplied prose.
    Push normally to `refs/heads/state` with the observed tip as parent.
+   The temporary repository's trusted pre-push hook checks that Git's advertised
+   old ID equals that parent, or all zeros for a new root. The publisher also
+   checks that the remote `main` tip still matches the workflow SHA before
+   each push. These checks cannot lock `main` against a simultaneous release.
 6. If the push result is ambiguous, fetch and check the candidate SHA and
    receipt before retrying. On a genuine fast-forward race discard the
    candidate and recompute against the winner, including intent, cooldowns
@@ -235,12 +240,10 @@ reconciliation are not implemented locally yet.
    A delivery failure cannot invalidate a committed move.
 
 Use the `state` first-parent history as the durable receipt ledger, separate
-from the 12-line game log. Search exact receipt fields, never free-text
-substrings. Deepen shallow history until the receipt is found or its absence
-is established. For a new Issue, a verified contiguous history through a
-trusted resolution timestamp earlier than Issue creation by more than the
-known clock skew suffices if timestamps are monotonic. Otherwise search to
-the root. If coverage cannot be established, stop. Preserve receipts across
+from the 12-line game log. Fetch the entire state ancestry. Check exact
+keys and receipt transitions to the parentless root. Verify the tip and
+any historical snapshot used to repair an Issue. Incomplete, ambiguous
+or non-linear history stops play. Preserve receipts across
 restores and history maintenance. A single highest Issue number is unsafe with out-of-order
 delivery. A rerun of a rejected move has no commit and must never turn into
 an accepted action.
@@ -280,7 +283,7 @@ another invocation's output. Decode the original bytes with
 earlier decision. Match the counters to the proposal. Use
 `validate_result` for objects the engine produced in memory.
 
-### Planned Issue feedback
+### Issue feedback
 
 Use `github.rest.issues` to look up and create missing `game-move` and
 `invalid-move` labels. Recheck a creation race and accept a 422 only after

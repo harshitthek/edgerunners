@@ -1,6 +1,7 @@
 # Deployment and recovery
 
-This runbook covers the planned play workflow. Try the [offline CLI](./docs/testing.md#offline-cli)
+This runbook covers the disabled-by-default [play workflow](./.github/workflows/play.yml).
+Try the [offline CLI](./docs/testing.md#offline-cli)
 and [board previews](./docs/testing.md#scene-gallery) without credentials.
 Discord delivery has only been tested with mocks. Follow the
 [phase gates](./PHASES.md) before attempting deployment.
@@ -29,7 +30,8 @@ testing locally.
    [private report link](./SECURITY.md). Verify reporting on the fork.
    Never copy a live campaign from another repository.
 2. Under **Settings → Actions → General**, allow the reviewed, SHA-pinned
-   actions. Source CI uses Checkout, Setup Node and `astral-sh/setup-uv`.
+   actions. Play uses Checkout and GitHub Script. Source CI uses Checkout,
+   Setup Node and `astral-sh/setup-uv`.
    A GitHub-only policy can exclude the latter. Keep default
    workflow permissions **read-only**. Grant `contents: write` and
    `issues: write` only to the guarded publisher. Verify the effective token
@@ -91,8 +93,10 @@ requires replaying a move.
    `BOARD.md` and `HALL_OF_FAME.md`. Check run 1, encounter 1, turn 0 and
    the correct repository identity at the root. The Issue path also creates
    a separate turn 1 commit. Inspect the board at `blob/state/BOARD.md`.
-4. Mode `smoke` uses a disposable copy. Optional `bypass_cooldown` applies
-   only there. No published moves, scores, Issue changes or alerts. Keep
+4. Mode `smoke` initializes a fresh disposable run and tries one move.
+   Optional `bypass_cooldown` applies only there. A fresh party has no active
+   cooldown. Use local replay tests to verify the boundary. Smoke creates
+   no published moves, scores, Issue changes or alerts. Keep
    production at 300 seconds. Tune the cooldown only in isolated copies of
    `state.json` with values from 0 through 600.
 5. Allow approved testers in `pilot`. Submit `[run] attack` if still at turn 0.
@@ -148,7 +152,7 @@ test restoration in a disposable repository.
 | Open Issue or missing reply | Look up the exact event receipt in the state history. If committed, repair only the label, bot comment and closure. If no commit can be established, keep it open for review. Once verified unplayed and inactive, close with an explanation and invite a fresh board click. |
 | Rejected or uncertain push | Inspect the remote tip and receipts before any retry. Check ref rules, credentials and ancestry. Follow [publication rules](./ARCHITECTURE.md#publishing-a-turn). Never rebase generated files or force a push. |
 | Missing branch after launch | Leave bootstrap off. Restore the verified original lineage from backup under explicit owner approval. If unavailable, report data loss and obtain a separate reset decision. |
-| Invalid save or unsupported version | Preserve the damaged revision. Validate a known-good snapshot offline. Apply a reviewed migration only with explicit approval. Rebuild and check all projections. Publish a repair commit on the current lineage, preserving receipts. |
+| Invalid save or unsupported version | Preserve the damaged revision. Validate a known-good snapshot offline. Keep play paused until an approved migration can preserve the receipts and rebuild all projections. The current reader rejects ad hoc repair commits. |
 | Rename or transfer | Verify repository ID and ownership. Review any identity migration, regenerate board URLs and update the launcher. Do not silently adopt another repository's save. |
 | Stale or missing art | Compare Markdown and SVG run/turn numbers after refreshing. Check MIME type, relative paths, XML and the latest commit. Use text links while images are unavailable. |
 | Missing Discord alert | Confirm a newly published highlight, configured secret and sanitized sender status. Do not print the URL or replay gameplay. |

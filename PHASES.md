@@ -1,6 +1,6 @@
 # Development phases
 
-**Phase 3 passed the offline checks.** Hosted gameplay remains disabled.
+**Phase 4 is in local testing.** Hosted gameplay remains disabled.
 Record the revision, environment, command and outcome at each gate.
 Check an item only when its evidence exists.
 

@@ -2,7 +2,7 @@
 
 Run the engine, rendering, CLI and mocked notification tests with
 `python -B -m unittest discover -s tests -t . -v`. Print the simulation
-report with `python -B -m tests.balance`. The gameplay workflow remains pending.
+report with `python -B -m tests.balance`. Test the guarded gameplay workflow locally.
 
 ## Developer setup
 
@@ -42,7 +42,7 @@ formatting fixes. Review any proposed reformat before applying it yourself.
 | Documentation | Every Markdown path in the inventory, including the hidden PR template. Relative inline links must match exact paths and simple unique headings. Review external links and the future board manually. |
 | Spelling | Typos checks source text, including SVG. It skips binary images, fonts and generated dependency lockfiles. |
 | Developer Python | Ruff lint and format check, mypy, then the tests under `tools/`. Empty and all-skipped suites fail. |
-| Game tests | Require a passing test in each of the 13 game modules and a passing 1,500-run test. See [replay and phase evidence](#replay-and-phase-evidence). |
+| Game tests | Require a passing test in every listed game module and a passing 1,500-run test. See [replay and phase evidence](#replay-and-phase-evidence). |
 | Workflows | Run actionlint on every workflow. Review event inputs, permissions, SHA pins and script boundaries separately. |
 | Changelog | Check syntax locally. Check the staged change before committing and the range before submitting a PR. |
 
@@ -125,10 +125,25 @@ queued moves, restart boundaries, numeric overflow and malformed saves.
 
 The [delivery tests](../tests/test_delivery_contract.py) replay all five
 fixtures through the CLI, compare each save with the engine and check
-mocked delivery. Phase 4 covers host admission
-checks, durable Git receipts, disposable repositories for push races, stale
-projections and feedback recovery. Verify the chosen actionlint version
-understands `queue: max` then.
+mocked delivery. Phase 4 uses temporary bare Git repositories and mock
+GitHub and Discord calls. Run the focused checks without credentials.
+
+```sh
+python -B -m unittest -v tests.test_host tests.test_publication tests.test_publication_contract
+node --test tests/feedback.test.cjs
+```
+
+The host test follows a pilot attack through a turn 0 root and a turn 1
+commit. It rejects a second move during cooldown and recovers the first
+result after losing the feedback file. The Issue tests interrupt comment
+delivery or closure and check that repair keeps one bot reply. The
+simulation never schedules a runner or posts to GitHub.
+
+Actionlint 1.7.12 reports an unknown concurrency key for `queue: max`.
+The [checker](../tools/check.py) enforces the exact group and queue
+block, then suppresses that one diagnostic for `play.yml`. Remove the
+exception when the pinned linter supports the key. The tests do not
+establish hosted queue behavior.
 
 Keep simulation time separate from hosted queue, execution and end-to-end
 time. Record the revision, commands, OS, tools and remaining uncertainties.
