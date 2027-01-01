@@ -48,7 +48,7 @@ class OfflinePipeline(unittest.TestCase):
         self.assertEqual(len(cases), 5)
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
+                root = Path(temp).resolve(strict=True)
                 source = root / "start"
                 source.mkdir()
                 save_state_atomic(source / "state.json", case["initial"])
@@ -108,7 +108,8 @@ class OfflinePipeline(unittest.TestCase):
 
     def test_feedback_error_cannot_leave_a_proposal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            output, result = Path(tmp) / "out", Path(tmp) / "result.json"
+            root = Path(tmp).resolve(strict=True)
+            output, result = root / "out", root / "result.json"
             real_open = os.open
 
             def refuse(path: str, flags: int, mode: int = 0o777, **kwargs: int) -> int:
@@ -125,11 +126,11 @@ class OfflinePipeline(unittest.TestCase):
                 )
             self.assertNotEqual(code, 0)
             self.assertNotIn("PRIVATE_PATH", err.getvalue())
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertEqual(list(root.iterdir()), [])
 
     def test_only_bare_or_complete_runtime_is_readable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            runtime = Path(tmp)
+            runtime = Path(tmp).resolve(strict=True)
             save_state_atomic(runtime / "state.json", frozen_party()[0])
             (runtime / "BOARD.md").write_bytes(b"partial")
             before = files(runtime)
@@ -141,7 +142,7 @@ class OfflinePipeline(unittest.TestCase):
 
     def test_module_entrypoint_in_disposable_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             env = {
                 **ENV,
                 "EDGERUNNERS_ISSUE_CREATED_AT": "2020-01-01T00:00:00Z",
@@ -181,7 +182,7 @@ class OfflinePipeline(unittest.TestCase):
 
     def test_nested_link_or_reparse_point_is_never_followed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             outside = root / "private"
             outside.mkdir()
             alias = root / "alias"
@@ -210,7 +211,7 @@ class OfflinePipeline(unittest.TestCase):
 
     def test_failed_rename_discards_prepared_result(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve(strict=True)
             args = ["init", "--output", str(root / "out"), "--result", str(root / "result.json")]
             with patch("os.rename", side_effect=OSError("private")), redirect_stdout(io.StringIO()) as out:
                 self.assertNotEqual(main(args, env=ENV, now=NOW, draw=lambda _: 0), 0)
@@ -360,6 +361,7 @@ class NotificationFailureTests(unittest.TestCase):
             failure = HTTPError("https://invalid.example", code, "error", headers, response)
             with (
                 self.subTest(code=code),
+                patch("ssl.create_default_context"),
                 patch("urllib.request.HTTPSHandler.https_open", return_value=failure) as send,
                 patch("socket.create_connection", side_effect=AssertionError("outbound request")) as connect,
             ):

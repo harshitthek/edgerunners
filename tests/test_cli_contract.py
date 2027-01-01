@@ -57,7 +57,7 @@ class LocalTurnContract(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve(strict=True)
         self.runtime = self.root / "original"
         self.result = self.root / "result.json"
         self.proposal = self.root / "proposal"

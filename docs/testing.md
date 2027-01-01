@@ -157,7 +157,8 @@ env = {
     "EDGERUNNERS_ISSUE_CREATED_AT": "2026-01-01T00:00:00Z",
 }
 with tempfile.TemporaryDirectory() as tmp:
-    start, after = str(Path(tmp) / "start"), str(Path(tmp) / "after")
+    root = Path(tmp).resolve(strict=True)
+    start, after = str(root / "start"), str(root / "after")
     for args in (
         ["init", "--output", start],
         ["play", "--runtime", start, "--output", after],

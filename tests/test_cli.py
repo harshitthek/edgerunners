@@ -143,7 +143,8 @@ class CliWorkflowTests(unittest.TestCase):
             return 25
 
         with tempfile.TemporaryDirectory() as tmp:
-            out_dir = Path(tmp) / "proposed"
+            root = Path(tmp).resolve(strict=True)
+            out_dir = root / "proposed"
             spy = _SpyEnv(
                 _base_env(
                     EDGERUNNERS_TITLE="ignored malformed title",
@@ -179,8 +180,9 @@ class CliWorkflowTests(unittest.TestCase):
 
     def test_init_with_result_file_emits_no_stdout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            out_dir = Path(tmp) / "out"
-            res_path = Path(tmp) / "result.json"
+            root = Path(tmp).resolve(strict=True)
+            out_dir = root / "out"
+            res_path = root / "result.json"
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 code = cli.main(
@@ -204,8 +206,9 @@ class CliWorkflowTests(unittest.TestCase):
             return 10
 
         with tempfile.TemporaryDirectory() as tmp:
-            rt_dir = Path(tmp) / "runtime"
-            out_attack = Path(tmp) / "out_attack"
+            root = Path(tmp).resolve(strict=True)
+            rt_dir = root / "runtime"
+            out_attack = root / "out_attack"
             state = initial_state(REPO, REPO_ID, BASE_TIME - 10)
             before_rt = _write_runtime(rt_dir, state, bare=True)
 
@@ -222,7 +225,7 @@ class CliWorkflowTests(unittest.TestCase):
             self.assertEqual(draws, [])
             self.assertEqual(_runtime_bytes(rt_dir), before_rt)
 
-            out_heavy = Path(tmp) / "out_heavy"
+            out_heavy = root / "out_heavy"
             code2, result2, _ = _run_stdout(
                 ["play", "--runtime", str(out_attack), "--output", str(out_heavy)],
                 env=_play_env("[run] heavy", EDGERUNNERS_ACTOR_ID="101", EDGERUNNERS_ACTOR="runner2"),
@@ -263,11 +266,12 @@ class CliWorkflowTests(unittest.TestCase):
         ]
 
         with tempfile.TemporaryDirectory() as tmp:
-            rt_dir = Path(tmp) / "rt"
+            root = Path(tmp).resolve(strict=True)
+            rt_dir = root / "rt"
             before = _write_runtime(rt_dir, cd_state)
             for name, title, expected_reason, expected_retry in cases:
                 with self.subTest(case=name):
-                    out_dir = Path(tmp) / f"out_{name}"
+                    out_dir = root / f"out_{name}"
                     code, result, raw = _run_stdout(
                         ["play", "--runtime", str(rt_dir), "--output", str(out_dir)],
                         env=_play_env(title),
@@ -297,7 +301,8 @@ class CliWorkflowTests(unittest.TestCase):
         )
         assert moved.state is not None
         with tempfile.TemporaryDirectory() as tmp:
-            rt_dir = Path(tmp) / "rt"
+            root = Path(tmp).resolve(strict=True)
+            rt_dir = root / "rt"
             before = _write_runtime(rt_dir, moved.state)
 
             code, result, _ = _run_stdout(
@@ -322,7 +327,7 @@ class CliWorkflowTests(unittest.TestCase):
             self.assertEqual(result_no_bypass["reason"], "cooldown")
             self.assertEqual(result_no_bypass["retry_after"], 290)
 
-            out_dir = Path(tmp) / "normal_out"
+            out_dir = root / "normal_out"
             bad_bypass_cases = (
                 (
                     ["play", "--runtime", str(rt_dir), "--output", str(out_dir)],
@@ -351,7 +356,8 @@ class CliWorkflowTests(unittest.TestCase):
             return 0
 
         with tempfile.TemporaryDirectory() as tmp:
-            rt_dir = Path(tmp) / "rt"
+            root = Path(tmp).resolve(strict=True)
+            rt_dir = root / "rt"
             before = _write_runtime(rt_dir, sample)
             code, result, _ = _run_stdout(
                 ["render", "--runtime", str(rt_dir)],
@@ -371,9 +377,10 @@ class CliWorkflowTests(unittest.TestCase):
     def test_env_and_draw_errors_do_not_leak_or_write(self) -> None:
         state = initial_state(REPO, REPO_ID, BASE_TIME)
         with tempfile.TemporaryDirectory() as tmp:
-            rt_dir = Path(tmp) / "rt"
+            root = Path(tmp).resolve(strict=True)
+            rt_dir = root / "rt"
             _write_runtime(rt_dir, state)
-            out_dir = Path(tmp) / "out"
+            out_dir = root / "out"
 
             for missing in (
                 "EDGERUNNERS_TITLE",
@@ -439,7 +446,7 @@ class CliWorkflowTests(unittest.TestCase):
             return 0
 
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             source_root = base / "checkout"
             source_root.mkdir()
             self.enterContext(mock.patch("engine.runtime._SOURCE", source_root.resolve()))
@@ -507,7 +514,7 @@ class CliWorkflowTests(unittest.TestCase):
     def test_runtime_extra_file_and_failed_publish_cleanup(self) -> None:
         state = initial_state(REPO, REPO_ID, BASE_TIME)
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve(strict=True)
             rt_dir = base / "rt"
             _write_runtime(rt_dir, state)
             (rt_dir / "extra.txt").write_text("x", encoding="utf-8")
@@ -538,7 +545,8 @@ class CliWorkflowTests(unittest.TestCase):
     def test_reparse_point_rejected_via_mock_lstat(self) -> None:
         real_lstat = os.lstat
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "rt"
+            root = Path(tmp).resolve(strict=True)
+            target = root / "rt"
             target.mkdir()
 
             def fake_lstat(path: str | bytes | os.PathLike[str] | os.PathLike[bytes]) -> object:
@@ -563,7 +571,8 @@ class CliWorkflowTests(unittest.TestCase):
     def test_non_production_cooldown_rejected_on_play(self) -> None:
         state = initial_state(REPO, REPO_ID, BASE_TIME, cooldown_seconds=0)
         with tempfile.TemporaryDirectory() as tmp:
-            rt_dir = Path(tmp) / "rt"
+            root = Path(tmp).resolve(strict=True)
+            rt_dir = root / "rt"
             _write_runtime(rt_dir, state)
             code, result, _ = _run_stdout(
                 ["play", "--runtime", str(rt_dir), "--smoke"],
